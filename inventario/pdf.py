@@ -5,7 +5,8 @@ el PDF de entrada de productos es de uso INTERNO y sí muestra ubicaciones y can
 Todo el dinero va en enteros (sin decimales)."""
 import logging
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import TimeoutError as TiempoAgotado
 from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
@@ -124,9 +125,10 @@ def _miniatura_de(origen):
         return None  # sin foto no se rompe nada: la celda queda vacía
 
 
-def miniaturas_de(productos):
+def miniaturas_de(productos, max_segundos=25):
     """{id de producto: bytes JPEG}. Las descargas van en paralelo; si una falla, ese producto
-    simplemente sale sin foto."""
+    simplemente sale sin foto. Hay un tiempo máximo TOTAL (`max_segundos`): si la nube está lenta, lo que
+    no alcanzó a bajar sale sin foto, en vez de dejar colgada la generación del PDF."""
     origenes = {}
     for p in productos:
         if p.pk not in origenes:
@@ -134,9 +136,35 @@ def miniaturas_de(productos):
     pendientes = {pk: o for pk, o in origenes.items() if o}
     if not pendientes:
         return {}
-    with ThreadPoolExecutor(max_workers=min(8, len(pendientes))) as pool:
-        resultados = list(pool.map(_miniatura_de, pendientes.values()))
-    return {pk: foto for pk, foto in zip(pendientes, resultados) if foto}
+    resultado = {}
+    pool = ThreadPoolExecutor(max_workers=min(8, len(pendientes)))
+    futuros = {pool.submit(_miniatura_de, o): pk for pk, o in pendientes.items()}
+    try:
+        for futuro in as_completed(futuros, timeout=max_segundos):
+            foto = futuro.result()
+            if foto:
+                resultado[futuros[futuro]] = foto
+    except TiempoAgotado:
+        log.warning("Se agotó el tiempo bajando fotos para el PDF (%d de %d); el resto sale sin foto",
+                    len(resultado), len(pendientes))
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return resultado
+
+
+FOTO_HOJA_MM = 9      # en la hoja de conteo, un poco más grande: es para reconocer el producto en el estante
+FOTO_FILA_MM = 8      # miniatura al lado del nombre en recibos, entradas y verificaciones (casi no ocupa espacio)
+
+
+def _fotos_de_filas(productos):
+    """(fotos, marcador): las miniaturas de esos productos. Si NINGUNO tiene foto, `fotos` queda vacío y el
+    PDF ni muestra la columna; si algunos no tienen, llevan un cuadrito claro para que las filas queden parejas."""
+    fotos = miniaturas_de(productos)
+    return fotos, (_marcador_sin_foto() if fotos else None)
+
+
+def _imagen_fila(fotos, marcador, producto_id, lado_mm=FOTO_FILA_MM):
+    return Image(BytesIO(fotos.get(producto_id) or marcador), width=lado_mm * mm, height=lado_mm * mm)
 
 
 # --------------------------------------------------------------------------
@@ -513,12 +541,23 @@ def generar_pdf_recibo(venta):
         datos.append("<font color='#C0392B'><b>VENTA ANULADA</b></font>")
     el += [Paragraph("<br/>".join(datos), st["normal"]), Spacer(1, 4 * mm)]
 
-    filas = [["N°", "Cant.", "Cód.", "Producto", "P. unitario", "Subtotal"]]
-    for n, it in enumerate(venta.items.select_related("producto"), start=1):
-        filas.append([str(n), str(it.cantidad), it.producto.codigo or "—", Paragraph(_esc(it.producto.nombre), st["normal"]),
-                      _bs(it.precio_unitario), _bs(it.subtotal)])
-    tabla = _tabla_items(filas, [9 * mm, 14 * mm, 19 * mm, 60 * mm, 33 * mm, 34 * mm])
-    tabla.setStyle(TableStyle([("ALIGN", (0, 0), (1, -1), "CENTER"), ("ALIGN", (2, 0), (3, -1), "LEFT")]))
+    items = list(venta.items.select_related("producto").prefetch_related("producto__imagenes"))
+    fotos, marcador = _fotos_de_filas([it.producto for it in items])
+    con_fotos = bool(fotos)
+    filas = [["N°", "Cant.", "Cód."] + [""] * con_fotos + ["Producto", "P. unitario", "Subtotal"]]
+    for n, it in enumerate(items, start=1):
+        fila = [str(n), str(it.cantidad), it.producto.codigo or "—"]
+        if con_fotos:
+            fila.append(_imagen_fila(fotos, marcador, it.producto_id))
+        filas.append(fila + [Paragraph(_esc(it.producto.nombre), st["normal"]), _bs(it.precio_unitario), _bs(it.subtotal)])
+    if con_fotos:
+        tabla = _tabla_items(filas, [9 * mm, 14 * mm, 17 * mm, 11 * mm, 56 * mm, 30 * mm, 32 * mm])
+        tabla.setStyle(TableStyle([("ALIGN", (0, 0), (1, -1), "CENTER"), ("ALIGN", (2, 0), (2, -1), "LEFT"),
+                                   ("ALIGN", (3, 0), (3, -1), "CENTER"), ("ALIGN", (4, 0), (4, -1), "LEFT"),
+                                   ("TOPPADDING", (0, 1), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.5)]))
+    else:
+        tabla = _tabla_items(filas, [9 * mm, 14 * mm, 19 * mm, 60 * mm, 33 * mm, 34 * mm])
+        tabla.setStyle(TableStyle([("ALIGN", (0, 0), (1, -1), "CENTER"), ("ALIGN", (2, 0), (3, -1), "LEFT")]))
     el += [tabla, Spacer(1, 3 * mm),
            _tabla_totales(venta.subtotal, venta.detalle_reglas, venta.descuento_extra, venta.total, st)]
 
@@ -569,26 +608,37 @@ def generar_pdf_lote(lote):
         datos.append(f"Nota: {_esc(lote.nota)}")
     el += [Paragraph("<br/>".join(datos), st["normal"]), Spacer(1, 4 * mm)]
 
-    movs = list(lote.movimientos.select_related("producto", "ubicacion").order_by("producto__nombre", "ubicacion__orden"))
+    movs = list(lote.movimientos.select_related("producto", "ubicacion").prefetch_related("producto__imagenes")
+                .order_by("producto__nombre", "ubicacion__orden"))
     con_saldos = any(m.antes is not None for m in movs)  # las entradas antiguas recreadas no traen Había/Quedó
-    encabezado = ["N°", "Cód.", "Producto", "Ubicación"] + (["Había", "Cambio", "Quedó"] if con_saldos else ["Cantidad"])
+    fotos, marcador = _fotos_de_filas([m.producto for m in movs])
+    con_fotos = bool(fotos)
+    c = 3 if con_fotos else 2             # columna del nombre del producto (la foto va justo antes)
+    encabezado = ["N°", "Cód."] + [""] * con_fotos + ["Producto", "Ubicación"] + (["Había", "Cambio", "Quedó"] if con_saldos else ["Cantidad"])
     filas = [encabezado]
     por_ubicacion = {}
     for n, m in enumerate(movs, start=1):
-        fila = [str(n), m.producto.codigo or "—", Paragraph(_esc(m.producto.nombre), st["normal"]),
-                Paragraph(_esc(m.ubicacion.nombre), st["normal"])]
+        fila = [str(n), m.producto.codigo or "—"]
+        if con_fotos:
+            fila.append(_imagen_fila(fotos, marcador, m.producto_id))
+        fila += [Paragraph(_esc(m.producto.nombre), st["normal"]), Paragraph(_esc(m.ubicacion.nombre), st["normal"])]
         fila += ([str(m.antes) if m.antes is not None else "—", f"{m.cantidad:+d}",
                   str(m.despues) if m.despues is not None else "—"] if con_saldos else [f"{m.cantidad:+d}"])
         filas.append(fila)
         por_ubicacion[m.ubicacion.nombre] = por_ubicacion.get(m.ubicacion.nombre, 0) + m.cantidad
     if not movs:
-        filas.append(["", "", Paragraph("Sin movimientos (todo ya tenía esas cantidades).", st["chico"])] + [""] * (len(encabezado) - 3))
-    anchos = ([9 * mm, 17 * mm, 58 * mm, 31 * mm, 18 * mm, 18 * mm, 18 * mm] if con_saldos
-              else [10 * mm, 20 * mm, 85 * mm, 36 * mm, 18 * mm])
-    tabla = _tabla_items(filas, anchos)
-    tabla.setStyle(TableStyle([("ALIGN", (0, 0), (1, -1), "CENTER"), ("ALIGN", (2, 0), (3, -1), "LEFT"),
-                               ("FONTNAME", (4, 1), (-1, -1), "Helvetica-Bold") if not con_saldos
-                               else ("FONTNAME", (5, 1), (6, -1), "Helvetica-Bold")]))
+        filas.append(["", ""] + [""] * con_fotos + [Paragraph("Sin movimientos (todo ya tenía esas cantidades).", st["chico"])]
+                     + [""] * (len(encabezado) - c - 1))
+    if con_saldos:
+        anchos = [9, 17] + [11] * con_fotos + [47 if con_fotos else 58, 31, 18, 18, 18]
+    else:
+        anchos = [10, 20] + [11] * con_fotos + [74 if con_fotos else 85, 36, 18]
+    tabla = _tabla_items(filas, [a * mm for a in anchos])
+    estilo = [("ALIGN", (0, 0), (1, -1), "CENTER"), ("ALIGN", (c, 0), (c + 1, -1), "LEFT"),
+              ("FONTNAME", (c + 2, 1), (-1, -1), "Helvetica-Bold") if not con_saldos else ("FONTNAME", (c + 3, 1), (c + 4, -1), "Helvetica-Bold")]
+    if con_fotos:
+        estilo += [("ALIGN", (2, 0), (2, -1), "CENTER"), ("TOPPADDING", (0, 1), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.5)]
+    tabla.setStyle(TableStyle(estilo))
     el += [tabla, Spacer(1, 4 * mm)]
 
     total = sum(m.cantidad for m in movs)
@@ -660,9 +710,15 @@ def generar_pdf_hoja_conteo(ubicacion, filas, ciego=False, completa=False):
                  + f" Total: <b>{len(filas)}</b>.")
     el += [Paragraph("<br/>".join(datos), st["normal"]), Spacer(1, 4 * mm)]
 
-    encabezado = ["N°", "Cód.", "Producto"] + ([] if ciego else ["Sistema"]) + ["Contado", "Observación"]
-    anchos = ([9 * mm, 17 * mm, 66 * mm, 18 * mm, 25 * mm, 34 * mm] if not ciego
-              else [9 * mm, 17 * mm, 84 * mm, 25 * mm, 34 * mm])
+    fotos, marcador = _fotos_de_filas([f["producto"] for f in filas if f.get("producto") is not None])
+    con_fotos = bool(fotos)
+    c = 3 if con_fotos else 2             # columna del nombre (la foto va justo antes)
+    encabezado = ["N°", "Cód."] + [""] * con_fotos + ["Producto"] + ([] if ciego else ["Sistema"]) + ["Contado", "Observación"]
+    if ciego:
+        anchos = [9, 17] + [11] * con_fotos + [73 if con_fotos else 84, 25, 34]
+    else:
+        anchos = [9, 17] + [11] * con_fotos + [55 if con_fotos else 66, 18, 25, 34]
+    anchos = [a * mm for a in anchos]
     columnas = len(encabezado)
     col_contado = columnas - 2
     rows, subtitulos = [encabezado], []
@@ -673,29 +729,38 @@ def generar_pdf_hoja_conteo(ubicacion, filas, ciego=False, completa=False):
             subtitulos.append(len(rows))
             rows.append([Paragraph(f"<b>{_esc(categoria_actual or 'Sin categoría')}</b>", st["normal"])] + [""] * (columnas - 1))
         n += 1
-        fila = [str(n), f["codigo"] or "—", Paragraph(_esc(f["nombre"]), st["normal"])]
+        fila = [str(n), f["codigo"] or "—"]
+        if con_fotos:
+            fila.append(_imagen_fila(fotos, marcador, f["producto"].pk, FOTO_HOJA_MM) if f.get("producto") is not None else "")
+        fila.append(Paragraph(_esc(f["nombre"]), st["normal"]))
         if not ciego:
             fila.append(str(f["hay"]))
         rows.append(fila + ["", ""])
     if not filas:
-        rows.append(["", "", Paragraph("No hay productos con stock en el sistema.", st["chico"])] + [""] * (columnas - 3))
+        rows.append(["", ""] + [""] * con_fotos + [Paragraph("No hay productos con stock en el sistema.", st["chico"])] + [""] * (columnas - c - 1))
     inicio_libres = len(rows)
     rows.append([Paragraph("<b>Otros productos encontrados (no están en la lista)</b>", st["normal"])] + [""] * (columnas - 1))
     for _ in range(5):
         rows.append([""] * columnas)
 
     tabla = _tabla_items(rows, anchos)
-    estilo = [("ALIGN", (0, 0), (0, -1), "CENTER"), ("ALIGN", (1, 0), (2, -1), "LEFT"),
-              ("ALIGN", (3, 0), (-1, -1), "CENTER"), ("ALIGN", (-1, 0), (-1, -1), "LEFT"),
-              ("TOPPADDING", (0, 1), (-1, -1), 6), ("BOTTOMPADDING", (0, 1), (-1, -1), 6),
+    relleno = 2.5 if con_fotos else 6     # con foto la fila ya es alta: menos aire arriba y abajo
+    estilo = [("ALIGN", (0, 0), (0, -1), "CENTER"), ("ALIGN", (1, 0), (c, -1), "LEFT"),
+              ("ALIGN", (c + 1, 0), (-1, -1), "CENTER"), ("ALIGN", (-1, 0), (-1, -1), "LEFT"),
+              ("TOPPADDING", (0, 1), (-1, -1), relleno), ("BOTTOMPADDING", (0, 1), (-1, -1), relleno),
               ("BOX", (col_contado, 1), (col_contado, -1), 0.6, SOFT),
               ("BOX", (col_contado + 1, 1), (col_contado + 1, -1), 0.6, SOFT),
               ("INNERGRID", (col_contado, 1), (col_contado + 1, -1), 0.4, SOFT)]
+    if con_fotos:
+        estilo.append(("ALIGN", (2, 0), (2, -1), "CENTER"))
+        for r in range(inicio_libres + 1, len(rows)):    # renglones libres: espacio cómodo para escribir a mano
+            estilo += [("TOPPADDING", (0, r), (-1, r), 9), ("BOTTOMPADDING", (0, r), (-1, r), 9)]
     if not ciego:
-        estilo.append(("FONTNAME", (3, 1), (3, -1), "Helvetica-Bold"))
+        estilo.append(("FONTNAME", (c + 1, 1), (c + 1, -1), "Helvetica-Bold"))
     for i in subtitulos + [inicio_libres]:
         estilo += [("SPAN", (0, i), (-1, i)), ("BACKGROUND", (0, i), (-1, i), colors.HexColor("#E3F4F1")),
-                   ("ALIGN", (0, i), (-1, i), "LEFT"), ("BOX", (col_contado, i), (col_contado + 1, i), 0, colors.white)]
+                   ("ALIGN", (0, i), (-1, i), "LEFT"), ("BOX", (col_contado, i), (col_contado + 1, i), 0, colors.white),
+                   ("TOPPADDING", (0, i), (-1, i), 4), ("BOTTOMPADDING", (0, i), (-1, i), 4)]
     tabla.setStyle(TableStyle(estilo))
     el += [tabla, Spacer(1, 8 * mm)]
 
@@ -724,7 +789,7 @@ def generar_pdf_verificacion(verificacion, solo_diferencias=False):
     numero = f"{verificacion.pk:05d}"
     doc = _documento(buf, f"Verificación de stock {numero}", config)
 
-    items = list(verificacion.items.select_related("producto"))
+    items = list(verificacion.items.select_related("producto").prefetch_related("producto__imagenes"))
     items.sort(key=lambda i: (-abs(i.diferencia), i.producto.nombre.lower()))
     con_dif = [i for i in items if i.diferencia]
     n_ok = len(items) - len(con_dif)
@@ -765,26 +830,35 @@ def generar_pdf_verificacion(verificacion, solo_diferencias=False):
                Spacer(1, 3 * mm)]
 
     mostrados = con_dif if solo_diferencias else items
-    filas = [["N°", "Cód.", "Producto", "Sistema", "Contado", "Diferencia"]]
+    fotos, marcador = _fotos_de_filas([i.producto for i in mostrados])
+    con_fotos = bool(fotos)
+    c = 3 if con_fotos else 2             # columna del nombre (la foto va justo antes)
+    filas = [["N°", "Cód."] + [""] * con_fotos + ["Producto", "Sistema", "Contado", "Diferencia"]]
     rojas, verdes, resaltadas = [], [], []
     for n, i in enumerate(mostrados, start=1):
         d = i.diferencia
-        filas.append([str(n), i.producto.codigo or "—", Paragraph(_esc(i.producto.nombre), st["normal"]),
-                      str(i.esperado), str(i.contado), (f"{d:+d}" + (" (sobra)" if d > 0 else " (falta)")) if d else "OK"])
+        fila = [str(n), i.producto.codigo or "—"]
+        if con_fotos:
+            fila.append(_imagen_fila(fotos, marcador, i.producto_id))
+        filas.append(fila + [Paragraph(_esc(i.producto.nombre), st["normal"]), str(i.esperado), str(i.contado),
+                             (f"{d:+d}" + (" (sobra)" if d > 0 else " (falta)")) if d else "OK"])
         if d:
             resaltadas.append(n)
             (verdes if d > 0 else rojas).append(n)
     if not mostrados:
-        filas.append(["", "", Paragraph("Ningún producto tuvo diferencia." if solo_diferencias else "Sin productos contados.", st["chico"]), "", "", ""])
-    tabla = _tabla_items(filas, [9 * mm, 17 * mm, 70 * mm, 21 * mm, 21 * mm, 31 * mm])
-    estilo = [("ALIGN", (0, 0), (1, -1), "CENTER"), ("ALIGN", (2, 0), (2, -1), "LEFT"), ("ALIGN", (3, 0), (-1, -1), "CENTER"),
-              ("FONTNAME", (4, 1), (5, -1), "Helvetica-Bold")]
+        filas.append(["", ""] + [""] * con_fotos + [Paragraph("Ningún producto tuvo diferencia." if solo_diferencias else "Sin productos contados.", st["chico"]), "", "", ""])
+    anchos = [9, 17] + [11] * con_fotos + [59 if con_fotos else 70, 21, 21, 31]
+    tabla = _tabla_items(filas, [a * mm for a in anchos])
+    estilo = [("ALIGN", (0, 0), (1, -1), "CENTER"), ("ALIGN", (c, 0), (c, -1), "LEFT"), ("ALIGN", (c + 1, 0), (-1, -1), "CENTER"),
+              ("FONTNAME", (-2, 1), (-1, -1), "Helvetica-Bold")]
+    if con_fotos:
+        estilo += [("ALIGN", (2, 0), (2, -1), "CENTER"), ("TOPPADDING", (0, 1), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.5)]
     for n in resaltadas:
         estilo.append(("BACKGROUND", (0, n), (-1, n), colors.HexColor("#FFF4E0")))
     for n in rojas:
-        estilo.append(("TEXTCOLOR", (5, n), (5, n), colors.HexColor("#C0392B")))
+        estilo.append(("TEXTCOLOR", (-1, n), (-1, n), colors.HexColor("#C0392B")))
     for n in verdes:
-        estilo.append(("TEXTCOLOR", (5, n), (5, n), colors.HexColor("#2E8B3D")))
+        estilo.append(("TEXTCOLOR", (-1, n), (-1, n), colors.HexColor("#2E8B3D")))
     tabla.setStyle(TableStyle(estilo))
     el += [tabla]
     if solo_diferencias and n_ok:

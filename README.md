@@ -224,6 +224,13 @@ público no lo conoce: el cliente nunca ve el stock. Vive en la app `inventario`
       agotados (la última salida), la última reposición, cuánto se vendía (últimos 90 días) y **dónde sí hay** (para trasladar).
       Orden: más tiempo agotados (por defecto), más tiempo sin reposición, los que más se vendían, nombre. Por lugar (o «mis
       lugares»). Los que nunca tuvieron stock van aparte, al final.
+  - **Miniatura de la foto junto al nombre del producto** (para reconocerlo de un vistazo, ocupa poco espacio): en el detalle de
+    ventas y de cotizaciones, entradas, movimientos y detalle de verificaciones (pantallas); y en el PDF del **recibo de venta**
+    (sigue cabiendo siempre en una hoja), el de **entradas**, la **hoja de conteo** y el de **verificaciones**. Si ningún producto del
+    documento tiene foto, la columna no aparece; si algunos no tienen, llevan un cuadrito claro. Las fotos se bajan en paralelo con un
+    **tiempo máximo total de 25 s**: si la nube está lenta, las que falten salen sin foto en vez de colgar el PDF.
+  - **Pendientes al final de Stock**: los avisos «Toca verificar el stock de…», «entradas por verificar» y «verificaciones con
+    diferencias» van en un bloque «Pendientes» al final de la pantalla de Stock (los contadores rojos del menú avisan desde arriba).
 - **Más información en Stock / Vender / Cotizar**: resumen por ubicación (unidades, productos con stock, por
   cubrir; se toca para filtrar), filtro de **estado del stock** (con stock, stock bajo (queda 1 unidad), agotado, sin stock aquí
   pero hay en otra ubicación, agotado en todas, por cubrir), y en Stock una **vista «Tabla»** con una columna

@@ -16,7 +16,7 @@
         <tr>
           <td class="n">{{ forloop.counter }}</td>
           <td>{% if it.producto.codigo %}<span class="p-tag p-tag-cod">{{ it.producto.codigo }}</span>{% else %}—{% endif %}</td>
-          <td class="prod">{{ it.producto.nombre }}
+          <td class="prod">{% include "panel/_mini.html" with foto=it.foto %}{{ it.producto.nombre }}
             {% if it.faltante %}<span class="p-tag warn">sin stock: {{ it.faltante }}</span>{% endif %}
             {% if it.bajo_costo %}<span class="p-tag warn">bajo el costo</span>{% endif %}</td>
           <td class="c">{{ it.cantidad }}</td>

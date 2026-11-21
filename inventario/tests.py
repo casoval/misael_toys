@@ -829,13 +829,139 @@ class FotosEnCotizacionTests(Base):
         pdf = self.cotizacion(*productos)
         self.assertEqual(pdf.count(b"/Type /Page\n"), 1)
 
-    def test_el_recibo_de_respaldo_sigue_sin_fotos(self):
+    # ---- miniaturas junto al nombre en recibos, entradas, hojas de conteo y verificaciones ----
+    def venta_con(self, *productos):
+        for p in productos:
+            servicios.registrar_ingreso(p, self.casa, 5, self.admin)
+        return servicios.registrar_venta(self.ana, [self.item(p, self.casa, 1) for p in productos])
+
+    def test_recibo_con_fotos_lleva_una_miniatura_por_producto(self):
+        from .pdf import generar_pdf_recibo
+        base = self.imagenes_base()
+        self.con_foto(self.p1, "red"); self.con_foto(self.p2, "blue")
+        self.assertEqual(generar_pdf_recibo(self.venta_con(self.p1, self.p2)).count(b"/Subtype /Image"), base + 2)
+
+    def test_recibo_sin_ninguna_foto_no_muestra_la_columna(self):
+        from .pdf import generar_pdf_recibo
+        base = self.imagenes_base()
+        self.assertEqual(generar_pdf_recibo(self.venta_con(self.p1, self.p2)).count(b"/Subtype /Image"), base)
+
+    def test_recibo_con_un_producto_sin_foto_entre_otros_lleva_un_cuadrito_claro(self):
+        from .pdf import generar_pdf_recibo
         base = self.imagenes_base()
         self.con_foto(self.p1, "red")
-        servicios.registrar_ingreso(self.p1, self.casa, 5, self.admin)
-        v = servicios.registrar_venta(self.ana, [self.item(self.p1, self.casa, 1)])
+        self.assertEqual(generar_pdf_recibo(self.venta_con(self.p1, self.p2)).count(b"/Subtype /Image"), base + 1 + 1)
+
+    def test_el_recibo_con_muchos_productos_con_foto_sigue_cabiendo_en_una_hoja(self):
         from .pdf import generar_pdf_recibo
-        self.assertEqual(generar_pdf_recibo(v).count(b"/Subtype /Image"), base)  # solo el logo
+        productos = [Producto.objects.create(nombre=f"Juguete sensorial número {i}", precio=D("7")) for i in range(40)]
+        for i, p in enumerate(productos):
+            self.con_foto(p, ("red", "blue", "green")[i % 3])
+        base = self.imagenes_base()
+        pdf = generar_pdf_recibo(self.venta_con(*productos))
+        self.assertEqual(pdf.count(b"/Type /Page\n"), 1)
+        self.assertEqual(pdf.count(b"/Subtype /Image"), base + 3)   # el PDF reutiliza las imágenes iguales: 3 colores
+
+    def test_pdf_de_entrada_con_miniaturas(self):
+        from .pdf import generar_pdf_lote
+        base = self.imagenes_base()
+        lote = servicios.carga_masiva([(self.p1, self.casa, 5), (self.p2, self.local, 3)], "sumar", self.admin)
+        self.assertEqual(generar_pdf_lote(lote).count(b"/Subtype /Image"), base)           # sin fotos: sin columna
+        self.con_foto(self.p1, "red"); self.con_foto(self.p2, "blue")
+        pdf = generar_pdf_lote(lote)
+        self.assertEqual(pdf.count(b"/Subtype /Image"), base + 2)
+        self.assertEqual(pdf.count(b"/Type /Page\n"), 1)
+        # entrada antigua (sin Había/Quedó) con fotos: también funciona
+        MovimientoStock.objects.filter(lote=lote).update(antes=None, despues=None)
+        self.assertEqual(generar_pdf_lote(lote).count(b"/Subtype /Image"), base + 2)
+
+    def test_hoja_de_conteo_con_miniaturas(self):
+        from . import verificaciones as ver
+        from .pdf import generar_pdf_hoja_conteo
+        base = self.imagenes_base()
+        servicios.registrar_ingreso(self.p1, self.casa, 5, self.admin)
+        servicios.registrar_ingreso(self.p2, self.casa, 4, self.admin)
+        filas = ver.filas_hoja_conteo(self.casa)
+        self.assertTrue(all(f["producto"] is not None for f in filas))
+        self.assertEqual(generar_pdf_hoja_conteo(self.casa, filas).count(b"/Subtype /Image"), base)
+        self.con_foto(self.p1, "red"); self.con_foto(self.p2, "blue")
+        filas = ver.filas_hoja_conteo(self.casa)
+        for ciego in (False, True):
+            pdf = generar_pdf_hoja_conteo(self.casa, filas, ciego=ciego)
+            self.assertEqual(pdf.count(b"/Subtype /Image"), base + 2)
+            self.assertTrue(pdf.startswith(b"%PDF"))
+
+    def test_hoja_de_conteo_larga_con_fotos_usa_varias_hojas(self):
+        from . import verificaciones as ver
+        from .pdf import generar_pdf_hoja_conteo
+        for i in range(60):
+            p = Producto.objects.create(nombre=f"Juguete {i}", precio=D("5"))
+            self.con_foto(p, ("red", "blue")[i % 2])
+            servicios.registrar_ingreso(p, self.casa, i + 1, self.admin)
+        pdf = generar_pdf_hoja_conteo(self.casa, ver.filas_hoja_conteo(self.casa))
+        self.assertGreater(pdf.count(b"/Type /Page\n"), 1)
+
+    def test_pdf_de_verificacion_con_miniaturas(self):
+        from . import verificaciones as ver
+        from .pdf import generar_pdf_verificacion
+        base = self.imagenes_base()
+        servicios.registrar_ingreso(self.p1, self.casa, 5, self.admin)
+        servicios.registrar_ingreso(self.p2, self.casa, 4, self.admin)
+        v = ver.registrar_verificacion_stock(self.casa, self.ana, {self.p1: 4, self.p2: 4})
+        self.assertEqual(generar_pdf_verificacion(v).count(b"/Subtype /Image"), base)
+        self.con_foto(self.p1, "red"); self.con_foto(self.p2, "blue")
+        self.assertEqual(generar_pdf_verificacion(v).count(b"/Subtype /Image"), base + 2)
+        self.assertEqual(generar_pdf_verificacion(v, solo_diferencias=True).count(b"/Subtype /Image"), base + 1)  # solo p1
+
+    def test_si_la_nube_esta_lenta_se_corta_y_las_fotos_que_falten_salen_vacias(self):
+        import time
+        from unittest import mock
+        from .pdf import miniaturas_de
+        productos = [Producto.objects.create(nombre=f"Lenta {i}", precio=D("5")) for i in range(4)]
+        with mock.patch("inventario.pdf._origen_foto", side_effect=lambda p: ("url", f"https://x/{p.pk}.jpg")), \
+             mock.patch("inventario.pdf._miniatura_de", side_effect=lambda o: (time.sleep(1.5), b"x")[1]):
+            t0 = time.monotonic()
+            fotos = miniaturas_de(productos, max_segundos=0.2)
+        self.assertLess(time.monotonic() - t0, 1.0)          # no esperó el 1,5 s de cada descarga
+        self.assertEqual(fotos, {})                           # y no se rompió: simplemente sin fotos
+
+    # ---- miniaturas en las pantallas ----
+    def test_las_pantallas_muestran_la_miniatura_junto_al_nombre(self):
+        from . import verificaciones as ver
+        self.con_foto(self.p1, "red")                                        # p2 queda sin foto
+        servicios.registrar_ingreso(self.p1, self.casa, 5, self.admin)
+        servicios.registrar_ingreso(self.p2, self.casa, 5, self.admin)
+        venta = servicios.registrar_venta(self.ana, [self.item(self.p1, self.casa, 1), self.item(self.p2, self.casa, 1)])
+        cot = servicios.crear_cotizacion(self.ana, [self.item(self.p1, None, 1), self.item(self.p2, None, 1)])
+        lote = servicios.carga_masiva([(self.p1, self.casa, 2), (self.p2, self.casa, 2)], "sumar", self.admin)
+        v = ver.registrar_verificacion_stock(self.casa, self.ana, {self.p1: 3, self.p2: 3})
+        self.client.force_login(self.admin)
+        for nombre, args in (("venta_detalle", [venta.pk]), ("cotizacion_detalle", [cot.pk]), ("lote_detalle", [lote.pk]),
+                             ("movimientos", []), ("verificacion_detalle", [v.pk])):
+            r = self.client.get(reverse(f"panel:{nombre}", args=args))
+            html = r.content.decode()
+            self.assertEqual(html.count('class="p-mini"'), 2 if nombre != "movimientos" else html.count('class="p-mini"'), nombre)
+            self.assertIn('<span class="p-mini"><img src="', html, nombre)            # p1: con su foto
+            self.assertIn('<span class="p-mini"></span>', html, nombre)               # p2: cuadrito vacío, fila pareja
+
+    def test_los_avisos_de_pendientes_van_al_final_de_stock(self):
+        PerfilVendedor.objects.create(usuario=self.ana).ubicaciones.add(self.casa)
+        servicios.carga_masiva([(self.p1, self.casa, 2)], "sumar", self.admin)   # entrada por verificar
+        self.client.force_login(self.ana)
+        html = self.client.get(reverse("panel:stock")).content.decode()
+        for texto in ("Toca verificar el stock de", "de mercadería por verificar"):
+            self.assertIn(texto, html)
+            self.assertGreater(html.index(texto), html.index("Stock por lugar"))
+            self.assertGreater(html.index(texto), html.rindex('class="p-prod'), texto)   # después de los productos
+        self.assertIn('class="p-pendientes"', html)
+        self.assertLess(html.index("Stock por lugar"), html.index("Pendientes"))
+
+    def test_sin_pendientes_no_aparece_el_bloque(self):
+        from . import verificaciones as ver
+        self.client.force_login(self.admin)
+        for u in (self.casa, self.local):
+            ver.registrar_verificacion_stock(u, self.admin, {self.p1: 0})   # al día en todos los lugares
+        self.assertNotIn('class="p-pendientes"', self.client.get(reverse("panel:stock")).content.decode())
 
 
 class BuscarPorCodigoEnElPanelTests(Base):

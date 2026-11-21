@@ -231,12 +231,12 @@ def filas_hoja_conteo(ubicacion, completa=False):
     Por defecto solo los que el sistema dice que hay (≠ 0); con `completa`, todo el catálogo."""
     hay = dict(Stock.objects.filter(ubicacion=ubicacion).values_list("producto_id", "cantidad"))
     filas = []
-    for p in Producto.objects.select_related("categoria").order_by("nombre"):
+    for p in Producto.objects.select_related("categoria").prefetch_related("imagenes").order_by("nombre"):
         cantidad = hay.get(p.pk, 0)
         if cantidad == 0 and not completa:
             continue
         filas.append({
-            "codigo": p.codigo, "nombre": p.nombre, "hay": cantidad,
+            "producto": p, "codigo": p.codigo, "nombre": p.nombre, "hay": cantidad,
             "categoria": p.categoria.nombre if p.categoria else None,
             "_orden": (p.categoria is None, p.categoria.orden if p.categoria else 0,
                        (p.categoria.nombre if p.categoria else "").lower(), p.nombre.lower()),

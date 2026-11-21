@@ -42,7 +42,7 @@
   <tbody>
   {% for i in items %}
     <tr {% if i.diferencia %}class="p-fila-dif"{% endif %}>
-      <td>{% if i.producto.codigo %}<span class="p-prod-cod">{{ i.producto.codigo }}</span> {% endif %}<a href="{% url 'panel:stock_producto' i.producto_id %}"><b>{{ i.producto.nombre }}</b></a></td>
+      <td>{% if i.producto.codigo %}<span class="p-prod-cod">{{ i.producto.codigo }}</span> {% endif %}{% include "panel/_mini.html" with foto=i.foto %}<a href="{% url 'panel:stock_producto' i.producto_id %}"><b>{{ i.producto.nombre }}</b></a></td>
       <td class="t-num">{{ i.esperado }}</td>
       <td class="t-num"><b>{{ i.contado }}</b></td>
       <td class="t-num">{% if i.diferencia > 0 %}<span class="p-dif mas">+{{ i.diferencia }} (sobra)</span>{% elif i.diferencia < 0 %}<span class="p-dif menos">{{ i.diferencia }} (falta)</span>{% else %}✓{% endif %}</td>

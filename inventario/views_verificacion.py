@@ -13,7 +13,7 @@ from django.views.decorators.http import require_POST
 from catalogo.models import Categoria, Producto
 
 from . import verificaciones as ver
-from .fotos import foto_panel
+from .fotos import foto_panel, poner_fotos
 from .models import Stock, VerificacionStock
 from .pdf import generar_pdf_hoja_conteo, generar_pdf_verificacion
 from .servicios import ErrorNegocio
@@ -149,7 +149,7 @@ def _verificacion_visible(request, pk):
 @login_required
 def verificacion_detalle(request, pk):
     v = _verificacion_visible(request, pk)
-    items = list(v.items.select_related("producto"))
+    items = poner_fotos(list(v.items.select_related("producto").prefetch_related("producto__imagenes")))
     items.sort(key=lambda i: (-abs(i.diferencia), i.producto.nombre.lower()))
     solo_dif = request.GET.get("ver") == "diferencias"
     return render(request, "panel/verificacion_detalle.html", {

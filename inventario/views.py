@@ -20,7 +20,7 @@ from catalogo.models import Atributo, Categoria, ConfiguracionSitio, Filamento, 
 from . import servicios
 from . import verificaciones as ver
 from . import catalogo_pdf
-from .fotos import foto_panel
+from .fotos import foto_panel, poner_fotos
 from .lineas import leer_costeo, leer_decimal, leer_lineas, leer_piezas_a_medida
 from .models import (
     Cotizacion, CotizacionItem, CotizacionItemPersonalizado, FotoItemPersonalizado, LoteStock, MovimientoStock, PerfilVendedor, Stock, Ubicacion, Venta, VentaItem, VerificacionLote,
@@ -366,7 +366,8 @@ def _lote_visible(request, pk):
 @login_required
 def lote_detalle(request, pk):
     lote = _lote_visible(request, pk)
-    movs = list(lote.movimientos.select_related("producto", "ubicacion").order_by("producto__nombre", "ubicacion__orden"))
+    movs = poner_fotos(list(lote.movimientos.select_related("producto", "ubicacion").prefetch_related("producto__imagenes")
+                            .order_by("producto__nombre", "ubicacion__orden")))
     por_ubicacion = {}
     for m in movs:
         r = por_ubicacion.setdefault(m.ubicacion.pk, {"ubicacion": m.ubicacion, "nombre": m.ubicacion.nombre, "unidades": 0, "productos": 0})
@@ -452,7 +453,7 @@ def movimientos_lista(request):
     entradas = qs.filter(cantidad__gt=0).aggregate(t=Sum("cantidad"))["t"] or 0
     salidas = -(qs.filter(cantidad__lt=0).aggregate(t=Sum("cantidad"))["t"] or 0)
     return render(request, "panel/movimientos_lista.html", {
-        "movs": qs[:300], "total": qs.count(), "entradas": entradas, "salidas": salidas,
+        "movs": poner_fotos(list(qs.prefetch_related("producto__imagenes")[:300])), "total": qs.count(), "entradas": entradas, "salidas": salidas,
         "tipos": MovimientoStock.TIPOS, "ubicaciones": Ubicacion.objects.all(),
         "usuarios": User.objects.filter(movimientostock__isnull=False).distinct(),
         "f": {"q": texto, "tipo": tipo, "ubicacion": ubicacion, "usuario": usuario,
@@ -718,7 +719,7 @@ def ventas_lista(request):
 @login_required
 def venta_detalle(request, pk):
     venta = get_object_or_404(_ventas_visibles(request), pk=pk)
-    items = list(venta.items.select_related("producto", "ubicacion"))
+    items = poner_fotos(list(venta.items.select_related("producto", "ubicacion").prefetch_related("producto__imagenes")))
     if request.user.is_staff:
         for it in items:  # alerta de "vendido bajo el costo" (solo la ve el admin)
             costo, _ = it.producto.calcular_costo_y_precio_sugerido()
@@ -790,7 +791,7 @@ def cotizaciones_lista(request):
 def cotizacion_detalle(request, pk):
     cot = get_object_or_404(_cotizaciones_visibles(request), pk=pk)
     return render(request, "panel/cotizacion_detalle.html", {
-        "cot": cot, "items": cot.items.select_related("producto"),
+        "cot": cot, "items": poner_fotos(list(cot.items.select_related("producto").prefetch_related("producto__imagenes"))),
         # Las piezas a medida siguen la numeración de los productos del catálogo (como en el PDF).
         "piezas": cot.items_personalizados.prefetch_related("fotos"), "primer_n_pieza": cot.items.count() + 1,
     })

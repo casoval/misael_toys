@@ -44,12 +44,16 @@
 
   <main class="p-main">
     {% for m in messages %}<div class="p-msg {{ m.tags }}">{{ m }}</div>{% endfor %}
-    {% if request.resolver_match.url_name == 'stock' and avisos %}
+    {% block contenido %}{% endblock %}
+    {# Pendientes de verificación: al final de Stock (los contadores rojos del menú avisan desde arriba) #}
+    {% if request.resolver_match.url_name == 'stock' and avisos %}{% if avisos.entradas_por_verificar or avisos.verificaciones_vencidas or avisos.verificaciones_por_revisar %}
+    <section class="p-pendientes" aria-label="Pendientes">
+      <h2 class="p-lugares-t">Pendientes</h2>
       {% if avisos.entradas_por_verificar %}<div class="p-msg warning">📦 Hay <b>{{ avisos.entradas_por_verificar }}</b> entrada{{ avisos.entradas_por_verificar|pluralize }} de mercadería por verificar. <a href="{% url 'panel:lotes' %}?estado=por_verificar">Revisar ahora</a></div>{% endif %}
       {% for e in avisos.verificaciones_vencidas %}<div class="p-msg warning">🧮 Toca verificar el stock de <b>{{ e.ubicacion.nombre }}</b> ({% if e.ultima %}última verificación hace {{ e.dias }} día{{ e.dias|pluralize }}{% else %}todavía no se ha verificado{% endif %}). <a href="{% url 'panel:verificar_stock' %}?ub={{ e.ubicacion.pk }}">Verificar ahora</a></div>{% endfor %}
       {% if avisos.verificaciones_por_revisar %}<div class="p-msg warning">⚠ Hay <b>{{ avisos.verificaciones_por_revisar }}</b> verificación{{ avisos.verificaciones_por_revisar|pluralize:",es" }} con diferencias por revisar. <a href="{% url 'panel:verificaciones' %}?estado=por_revisar">Ver</a></div>{% endif %}
-    {% endif %}
-    {% block contenido %}{% endblock %}
+    </section>
+    {% endif %}{% endif %}
   </main>
   {% block scripts %}{% endblock %}
 </body>

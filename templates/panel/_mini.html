@@ -1,0 +1,2 @@
+{# Miniatura chica de la foto del producto, para ubicarlo de un vistazo junto a su nombre. Uso: {% include "panel/_mini.html" with foto=it.foto %} #}
+<span class="p-mini">{% if foto %}<img src="{{ foto }}" alt="" loading="lazy">{% endif %}</span>

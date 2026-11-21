@@ -61,7 +61,7 @@
   <tbody>
   {% for m in movs %}
     <tr>
-      <td>{% if m.producto.codigo %}<span class="p-prod-cod">{{ m.producto.codigo }}</span> {% endif %}<a href="{% url 'panel:stock_producto' m.producto_id %}"><b>{{ m.producto.nombre }}</b></a></td>
+      <td>{% if m.producto.codigo %}<span class="p-prod-cod">{{ m.producto.codigo }}</span> {% endif %}{% include "panel/_mini.html" with foto=m.foto %}<a href="{% url 'panel:stock_producto' m.producto_id %}"><b>{{ m.producto.nombre }}</b></a></td>
       <td>{{ m.ubicacion.nombre }}</td>
       {% if con_saldos %}<td class="t-num">{{ m.antes|default_if_none:"—" }}</td>{% endif %}
       <td class="t-num {% if m.cantidad > 0 %}pos{% else %}neg{% endif %}"><b>{{ m.cantidad|stringformat:"+d" }}</b></td>
