@@ -14,7 +14,11 @@ from django.utils import timezone
 from catalogo.models import Atributo, Categoria, ImagenProducto, Producto, ValorAtributo
 
 from . import catalogo_pdf, servicios
-from .models import Cotizacion, LoteStock, MovimientoStock, PerfilVendedor, ReglaDescuento, Stock, Ubicacion, Venta
+from . import verificaciones as ver
+from .models import (
+    Cotizacion, LoteStock, MovimientoStock, PerfilVendedor, ReglaDescuento, Stock, Ubicacion, Venta, VerificacionLote,
+    VerificacionStock,
+)
 from .servicios import ErrorNegocio
 
 User = get_user_model()
@@ -1211,7 +1215,7 @@ class UbicacionesDelVendedorTests(Base):
         r = self.client.get(reverse("panel:stock_producto", args=[self.p1.pk]))
         self.assertEqual(r.context["total"], 7)
         self.assertEqual(r.context["total_otras"], 4)
-        self.assertContains(r, "En otras ubicaciones")
+        self.assertContains(r, "En otros lugares")
 
     def test_admin_y_usuario_sin_asignar_ven_todo_como_propio(self):
         for u in (self.admin, self.luis):  # luis no tiene perfil
@@ -1363,7 +1367,7 @@ class CargaMasivaTests(Base):
         self.assertEqual((lote.modo, lote.usuario, lote.nota, lote.aplicados, lote.sin_cambio),
                          ("fijar", self.admin, "conteo", 1, 1))
 
-    def test_lista_y_detalle_de_lotes_solo_admin(self):
+    def test_lista_y_detalle_de_entradas(self):
         lote = servicios.carga_masiva([(self.p1, self.casa, 5)], "sumar", self.admin, "octubre")
         self.client.force_login(self.admin)
         r = self.client.get(reverse("panel:lotes"))
@@ -1373,10 +1377,19 @@ class CargaMasivaTests(Base):
         self.assertContains(r, "Pop it")
         self.assertContains(r, "+5")
         self.assertEqual(self.client.get(reverse("panel:lotes") + "?q=Pop").status_code, 200)
-        self.assertContains(self.client.get(reverse("panel:lotes") + "?q=Cubo"), "No hay lotes")
+        self.assertContains(self.client.get(reverse("panel:lotes") + "?q=Cubo"), "No hay entradas")
+
+    def test_trabajador_solo_ve_las_entradas_de_su_lugar_y_no_el_historial_completo(self):
+        lote = servicios.carga_masiva([(self.p1, self.casa, 5)], "sumar", self.admin, "octubre")
+        PerfilVendedor.objects.create(usuario=self.ana).ubicaciones.add(self.local)  # ana trabaja en Local
         self.client.force_login(self.ana)
-        for nombre, args in (("lotes", []), ("lote_detalle", [lote.pk]), ("lote_pdf", [lote.pk]), ("movimientos", [])):
-            self.assertEqual(self.client.get(reverse(f"panel:{nombre}", args=args)).status_code, 403)
+        self.assertNotContains(self.client.get(reverse("panel:lotes")), f"Entrada #{lote.pk}")
+        for nombre in ("lote_detalle", "lote_pdf"):
+            self.assertEqual(self.client.get(reverse(f"panel:{nombre}", args=[lote.pk])).status_code, 403)
+        self.assertEqual(self.client.get(reverse("panel:movimientos")).status_code, 403)  # historial: solo admin
+        PerfilVendedor.objects.get(usuario=self.ana).ubicaciones.add(self.casa)
+        self.assertContains(self.client.get(reverse("panel:lotes")), f"Entrada #{lote.pk}")
+        self.assertEqual(self.client.get(reverse("panel:lote_detalle", args=[lote.pk])).status_code, 200)
 
     def test_movimientos_filtra_y_muestra_lote(self):
         lote = servicios.carga_masiva([(self.p1, self.casa, 5)], "sumar", self.admin)
@@ -1605,6 +1618,663 @@ class RecrearLotesAntiguosTests(Base):
         self.assertEqual(LoteStock.objects.count(), 0)
 
 
+class VerificacionEntradasTests(Base):
+    """El trabajador del lugar confirma («verifica») cada entrada nueva, con observación opcional."""
+
+    def setUp(self):
+        super().setUp()
+        PerfilVendedor.objects.create(usuario=self.ana).ubicaciones.add(self.casa)    # ana → Casa
+        PerfilVendedor.objects.create(usuario=self.luis).ubicaciones.add(self.local)  # luis → Local
+
+    def entrada(self, *cambios, modo="sumar"):
+        return servicios.carga_masiva(list(cambios), modo, self.admin)
+
+    def verificar(self, usuario, lote, observacion=""):
+        self.client.force_login(usuario)
+        return self.client.post(reverse("panel:lote_verificar", args=[lote.pk]), {"observacion": observacion}, follow=True)
+
+    def test_que_entradas_piden_verificacion(self):
+        self.assertTrue(self.entrada((self.p1, self.casa, 5)).requiere_verificacion)
+        self.assertFalse(self.entrada((self.p1, self.casa, 5), modo="fijar").requiere_verificacion)  # un conteo ya es verificar
+        self.client.force_login(self.admin)
+        self.client.post(reverse("panel:stock_ingreso", args=[self.p1.pk]), {"ubicacion": self.casa.pk, "cantidad": "2"})
+        self.assertTrue(LoteStock.objects.latest("id").requiere_verificacion)  # un ingreso suelto también
+
+    def test_el_trabajador_confirma_con_observacion(self):
+        lote = self.entrada((self.p1, self.casa, 5))
+        self.assertIn(lote.pk, ver.entradas_por_verificar_de(self.ana))
+        r = self.verificar(self.ana, lote, "  faltó   1 cubo ")
+        self.assertContains(r, "Entrada verificada")
+        v = VerificacionLote.objects.get()
+        self.assertEqual((v.lote, v.ubicacion, v.usuario, v.observacion), (lote, self.casa, self.ana, "faltó 1 cubo"))
+        self.assertNotIn(lote.pk, ver.entradas_por_verificar_de(self.ana))
+        r = self.client.get(reverse("panel:lote_detalle", args=[lote.pk]))
+        self.assertContains(r, "VERIFICADA CON OBSERVACIÓN")
+        self.assertContains(r, "faltó 1 cubo")
+
+    def test_confirmar_sin_observacion(self):
+        lote = self.entrada((self.p1, self.casa, 5))
+        self.verificar(self.ana, lote)
+        self.assertContains(self.client.get(reverse("panel:lote_detalle", args=[lote.pk])), "VERIFICADA ✓")
+
+    def test_otro_lugar_no_puede_verificar(self):
+        lote = self.entrada((self.p1, self.casa, 5))
+        r = self.verificar(self.luis, lote)           # luis trabaja en Local, la entrada es de Casa
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(VerificacionLote.objects.count(), 0)
+
+    def test_entrada_en_dos_lugares_se_verifica_por_ubicacion(self):
+        lote = self.entrada((self.p1, self.casa, 5), (self.p2, self.local, 3))
+        self.verificar(self.ana, lote)
+        self.assertEqual(self.client.get(reverse("panel:lotes")).status_code, 200)
+        self.assertContains(self.client.get(reverse("panel:lote_detalle", args=[lote.pk])), "VERIFICACIÓN PARCIAL")
+        self.assertIn(lote.pk, ver.entradas_por_verificar_de(self.luis))      # a Luis aún le falta lo suyo
+        self.assertNotIn(lote.pk, ver.entradas_por_verificar_de(self.ana))
+        self.verificar(self.luis, lote, "todo bien")
+        self.assertContains(self.client.get(reverse("panel:lote_detalle", args=[lote.pk])), "VERIFICADA CON OBSERVACIÓN")
+        self.assertEqual(VerificacionLote.objects.count(), 2)
+
+    def test_no_se_verifica_dos_veces_ni_se_exige_en_lo_que_no_lo_pide(self):
+        lote = self.entrada((self.p1, self.casa, 5))
+        self.verificar(self.ana, lote)
+        r = self.verificar(self.ana, lote)
+        self.assertContains(r, "No hay nada que verificar")
+        self.assertEqual(VerificacionLote.objects.count(), 1)
+        conteo = self.entrada((self.p1, self.casa, 9), modo="fijar")
+        self.assertContains(self.verificar(self.ana, conteo), "no necesita verificación")
+
+    def test_solo_post_y_con_login(self):
+        lote = self.entrada((self.p1, self.casa, 5))
+        self.client.force_login(self.ana)
+        self.assertEqual(self.client.get(reverse("panel:lote_verificar", args=[lote.pk])).status_code, 405)
+        self.client.logout()
+        r = self.client.post(reverse("panel:lote_verificar", args=[lote.pk]))
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("login", r["Location"])
+        self.assertEqual(VerificacionLote.objects.count(), 0)
+
+    def test_el_admin_puede_verificar_todo_y_reabrir(self):
+        lote = self.entrada((self.p1, self.casa, 5), (self.p2, self.local, 3))
+        self.verificar(self.admin, lote)
+        self.assertEqual(VerificacionLote.objects.count(), 2)
+        self.assertContains(self.client.get(reverse("panel:lote_detalle", args=[lote.pk])), "la misma persona que la registró")
+        self.client.post(reverse("panel:lote_reabrir", args=[lote.pk]))
+        self.assertEqual(VerificacionLote.objects.count(), 0)
+        self.assertIn(lote.pk, ver.entradas_por_verificar_de(self.admin))
+        self.client.force_login(self.ana)  # un trabajador no puede reabrir
+        self.assertEqual(self.client.post(reverse("panel:lote_reabrir", args=[lote.pk])).status_code, 403)
+
+    def test_filtros_de_la_lista_por_estado(self):
+        pendiente = self.entrada((self.p1, self.casa, 1))
+        ok = self.entrada((self.p1, self.casa, 2))
+        obs = self.entrada((self.p1, self.casa, 3))
+        self.verificar(self.ana, ok)
+        self.verificar(self.ana, obs, "caja dañada")
+        def ids(estado):
+            r = self.client.get(reverse("panel:lotes") + f"?estado={estado}")
+            return {l.pk for l in r.context["lotes"]}
+        self.assertEqual(ids("por_verificar"), {pendiente.pk})
+        self.assertEqual(ids("verificadas"), {ok.pk, obs.pk})
+        self.assertEqual(ids("con_observacion"), {obs.pk})
+        self.assertEqual(ids(""), {pendiente.pk, ok.pk, obs.pk})
+        r = self.client.get(reverse("panel:lotes"))
+        self.assertEqual(r.context["n_pendientes"], 1)
+
+    def test_aviso_en_el_menu_y_en_stock(self):
+        self.entrada((self.p1, self.casa, 5))
+        self.entrada((self.p2, self.local, 2))
+        self.client.force_login(self.ana)
+        r = self.client.get(reverse("panel:stock"))
+        self.assertEqual(r.context["avisos"]["entradas_por_verificar"], 1)      # solo la de su lugar
+        self.assertContains(r, "de mercadería por verificar")
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("panel:stock")).context["avisos"]["entradas_por_verificar"], 2)
+
+    def test_las_entradas_anteriores_a_la_funcion_no_quedan_pendientes(self):
+        from importlib import import_module
+        from django.apps import apps
+        lote = self.entrada((self.p1, self.casa, 5))
+        import_module("inventario.migrations.0009_verificaciones").entradas_previas_sin_verificacion(apps, None)
+        lote.refresh_from_db()
+        self.assertFalse(lote.requiere_verificacion)
+        self.assertEqual(ver.entradas_por_verificar(None), set())
+
+    def test_el_pdf_incluye_el_estado_de_verificacion(self):
+        lote = self.entrada((self.p1, self.casa, 5))
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("panel:lote_pdf", args=[lote.pk])).status_code, 200)   # pendiente
+        self.verificar(self.ana, lote, "ok")
+        r = self.client.get(reverse("panel:lote_pdf", args=[lote.pk]))
+        self.assertEqual((r.status_code, r.content[:4]), (200, b"%PDF"))
+
+
+class VerificacionStockTests(Base):
+    """Conteo físico de una ubicación comparado con el sistema. No cambia el stock; el admin decide."""
+
+    def setUp(self):
+        super().setUp()
+        PerfilVendedor.objects.create(usuario=self.ana).ubicaciones.add(self.casa)
+        PerfilVendedor.objects.create(usuario=self.luis).ubicaciones.add(self.local)
+        servicios.registrar_ingreso(self.p1, self.casa, 10, self.admin)
+        servicios.registrar_ingreso(self.p2, self.casa, 4, self.admin)
+
+    def contar(self, usuario, conteos, alcance="toda", **extra):
+        self.client.force_login(usuario)
+        datos = {"ub": self.casa.pk, "alcance": alcance, **{f"v_{p.pk}": str(n) for p, n in conteos.items()}, **extra}
+        return self.client.post(reverse("panel:verificar_stock"), datos)
+
+    def test_un_trabajador_con_un_solo_lugar_va_directo_al_formulario(self):
+        self.client.force_login(self.ana)
+        r = self.client.get(reverse("panel:verificar_stock"))
+        self.assertContains(r, "Verificar stock: Casa")
+        self.assertContains(r, "no cambia el stock")
+        self.client.force_login(self.admin)  # admin: varios lugares → elige
+        self.assertContains(self.client.get(reverse("panel:verificar_stock")), "Verificar Casa")
+
+    def test_guarda_lo_contado_contra_lo_que_decia_el_sistema_sin_tocar_el_stock(self):
+        r = self.contar(self.ana, {self.p1: 8, self.p2: 4})
+        v = VerificacionStock.objects.get()
+        self.assertRedirects(r, reverse("panel:verificacion_detalle", args=[v.pk]))
+        self.assertEqual((v.ubicacion, v.usuario, v.completa), (self.casa, self.ana, True))
+        datos = {i.producto_id: (i.esperado, i.contado, i.diferencia) for i in v.items.all()}
+        self.assertEqual(datos, {self.p1.pk: (10, 8, -2), self.p2.pk: (4, 4, 0)})
+        self.assertEqual(self.stock(self.p1, self.casa), 10)  # el stock NO cambió
+        self.assertEqual(MovimientoStock.objects.filter(tipo=MovimientoStock.AJUSTE).count(), 0)
+
+    def test_verificar_toda_la_ubicacion_exige_contar_todo_lo_que_hay(self):
+        r = self.contar(self.ana, {self.p1: 10})            # falta el Cubo (4 en el sistema)
+        self.assertContains(r, "faltan 1 producto")
+        self.assertContains(r, "Cubo")
+        self.assertEqual(VerificacionStock.objects.count(), 0)
+        r = self.contar(self.ana, {self.p1: 10}, alcance="parcial")  # una revisión rápida sí se permite
+        self.assertEqual(r.status_code, 302)
+        self.assertFalse(VerificacionStock.objects.get().completa)
+
+    def test_producto_sin_stock_en_el_sistema_no_hace_falta_contarlo_pero_si_aparece_se_anota(self):
+        extra = Producto.objects.create(nombre="Extra", precio=D("5"))
+        self.contar(self.ana, {self.p1: 10, self.p2: 4, extra: 3})   # el sistema decía 0 y hay 3
+        item = VerificacionStock.objects.get().items.get(producto=extra)
+        self.assertEqual((item.esperado, item.contado, item.diferencia), (0, 3, 3))
+
+    def test_validaciones(self):
+        self.assertContains(self.contar(self.ana, {self.p1: -1, self.p2: 4}), "no es una cantidad válida")
+        self.assertContains(self.contar(self.ana, {self.p1: "abc", self.p2: 4}), "no es una cantidad válida")
+        self.assertContains(self.contar(self.ana, {}), "No escribiste ninguna cantidad")
+        self.assertEqual(VerificacionStock.objects.count(), 0)
+
+    def test_un_trabajador_no_puede_verificar_otro_lugar(self):
+        self.client.force_login(self.luis)  # luis trabaja en Local; pide Casa → se le muestra Local
+        r = self.client.get(reverse("panel:verificar_stock") + f"?ub={self.casa.pk}")
+        self.assertContains(r, "Verificar stock: Local")
+        self.client.post(reverse("panel:verificar_stock"), {"ub": self.casa.pk, "alcance": "parcial", f"v_{self.p1.pk}": "1"})
+        self.assertEqual(VerificacionStock.objects.get().ubicacion, self.local)
+
+    def test_permisos_del_detalle(self):
+        self.contar(self.ana, {self.p1: 8, self.p2: 4})
+        v = VerificacionStock.objects.get()
+        url = reverse("panel:verificacion_detalle", args=[v.pk])
+        self.client.force_login(self.luis)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.ana)
+        r = self.client.get(url)
+        self.assertContains(r, "DIFERENCIAS POR REVISAR")
+        self.assertFalse(r.context["puede_resolver"])           # un trabajador no ajusta
+        self.assertEqual(self.client.post(reverse("panel:verificacion_ajustar", args=[v.pk])).status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertTrue(self.client.get(url).context["puede_resolver"])
+
+    def test_el_admin_ajusta_sumando_la_diferencia_al_stock_de_hoy(self):
+        self.contar(self.ana, {self.p1: 8, self.p2: 4})        # faltan 2 Pop it
+        v = VerificacionStock.objects.get()
+        servicios.registrar_venta(self.ana, [self.item(self.p1, self.casa, 3)])  # después se vendieron 3 → quedan 7
+        self.assertEqual(self.stock(self.p1, self.casa), 7)
+        self.client.force_login(self.admin)
+        r = self.client.post(reverse("panel:verificacion_ajustar", args=[v.pk]), follow=True)
+        self.assertContains(r, "Stock ajustado")
+        self.assertEqual(self.stock(self.p1, self.casa), 5)     # 7 − 2: no se pisó la venta posterior
+        self.assertEqual(self.stock(self.p2, self.casa), 4)     # sin diferencia: intacto
+        v.refresh_from_db()
+        self.assertEqual((v.resolucion, v.resuelta_por), ("ajustada", self.admin))
+        self.assertFalse(v.lote_ajuste.requiere_verificacion)   # un ajuste no pide verificación
+        m = v.lote_ajuste.movimientos.get()
+        self.assertEqual((m.tipo, m.cantidad, m.antes, m.despues), (MovimientoStock.AJUSTE, -2, 7, 5))
+        self.assertContains(self.client.get(reverse("panel:verificacion_detalle", args=[v.pk])), "ajustó a lo contado")
+        r = self.client.post(reverse("panel:verificacion_ajustar", args=[v.pk]), follow=True)   # no se aplica dos veces
+        self.assertContains(r, "ya fue revisada")
+        self.assertEqual(self.stock(self.p1, self.casa), 5)
+
+    def test_dejar_el_stock_como_esta(self):
+        self.contar(self.ana, {self.p1: 8, self.p2: 4})
+        v = VerificacionStock.objects.get()
+        self.client.force_login(self.admin)
+        self.client.post(reverse("panel:verificacion_sin_ajuste", args=[v.pk]))
+        v.refresh_from_db()
+        self.assertEqual(v.resolucion, "sin_ajuste")
+        self.assertEqual(self.stock(self.p1, self.casa), 10)
+        self.assertEqual(ver.por_revisar().count(), 0)
+        self.assertContains(self.client.get(reverse("panel:verificacion_detalle", args=[v.pk])), "REVISADA, SIN AJUSTAR")
+
+    def test_sin_diferencias_no_hay_nada_que_resolver(self):
+        self.contar(self.ana, {self.p1: 10, self.p2: 4})
+        v = VerificacionStock.objects.get()
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse("panel:verificacion_detalle", args=[v.pk]))
+        self.assertContains(r, "SIN DIFERENCIAS")
+        self.assertFalse(r.context["puede_resolver"])
+        self.assertEqual(ver.por_revisar().count(), 0)
+        self.assertContains(self.client.post(reverse("panel:verificacion_ajustar", args=[v.pk]), follow=True), "No hay diferencias")
+
+    def test_aviso_semanal(self):
+        e = lambda: {x["ubicacion"].pk: x for x in ver.estado_por_ubicacion([self.casa, self.local])}
+        self.assertTrue(e()[self.casa.pk]["vencida"])             # nunca verificada
+        self.contar(self.ana, {self.p1: 10}, alcance="parcial")
+        self.assertTrue(e()[self.casa.pk]["vencida"])             # una revisión parcial NO cuenta
+        self.contar(self.ana, {self.p1: 10, self.p2: 4})
+        self.assertFalse(e()[self.casa.pk]["vencida"])
+        self.assertTrue(e()[self.local.pk]["vencida"])
+        VerificacionStock.objects.filter(completa=True).update(creado=timezone.now() - timedelta(days=8))
+        self.assertTrue(e()[self.casa.pk]["vencida"])             # pasó una semana
+        self.assertEqual(e()[self.casa.pk]["dias"], 8)
+        with self.settings(STOCK_VERIFICACION_DIAS=10):
+            self.assertFalse(e()[self.casa.pk]["vencida"])
+
+    def test_aviso_en_stock_y_menu_para_el_trabajador_y_para_el_admin(self):
+        self.client.force_login(self.ana)
+        r = self.client.get(reverse("panel:stock"))
+        self.assertContains(r, "Toca verificar el stock de")
+        self.assertContains(r, "todavía no se ha verificado")
+        self.contar(self.ana, {self.p1: 8, self.p2: 4})
+        r = self.client.get(reverse("panel:stock"))
+        self.assertNotContains(r, "Toca verificar el stock de")
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("panel:stock")).context["avisos"]["verificaciones_por_revisar"], 1)
+        self.assertContains(self.client.get(reverse("panel:stock")), "con diferencias por revisar")
+        self.client.force_login(self.ana)  # el trabajador no ve el aviso de «por revisar» (eso es del admin)
+        self.assertEqual(self.client.get(reverse("panel:stock")).context["avisos"]["verificaciones_por_revisar"], 0)
+
+    def test_historial_y_filtros(self):
+        self.contar(self.ana, {self.p1: 8, self.p2: 4})        # con diferencias
+        self.contar(self.ana, {self.p1: 10, self.p2: 4})       # sin diferencias
+        self.client.force_login(self.admin)
+        def ids(**f):
+            return {v.pk for v in self.client.get(reverse("panel:verificaciones"), f).context["verificaciones"]}
+        todas = set(VerificacionStock.objects.values_list("pk", flat=True))
+        self.assertEqual(ids(), todas)
+        self.assertEqual(len(ids(estado="por_revisar")), 1)
+        self.assertEqual(len(ids(estado="sin_diferencias")), 1)
+        self.assertEqual(ids(ubicacion=self.local.pk), set())
+        self.assertEqual(self.client.get(reverse("panel:verificaciones"), {"desde": "basura", "estado": "x", "ubicacion": "y"}).status_code, 200)
+        self.client.force_login(self.luis)                      # luis (Local) no ve lo de Casa
+        self.assertEqual(self.client.get(reverse("panel:verificaciones")).context["verificaciones"], [])
+
+    def test_pdf_de_la_verificacion_y_sus_permisos(self):
+        self.contar(self.ana, {self.p1: 8, self.p2: 4})
+        v = VerificacionStock.objects.get()
+        url = reverse("panel:verificacion_pdf", args=[v.pk])
+        for usuario in (self.ana, self.admin):
+            self.client.force_login(usuario)
+            r = self.client.get(url)
+            self.assertEqual((r.status_code, r["Content-Type"], r.content[:4]), (200, "application/pdf", b"%PDF"))
+            self.assertIn("verificacion-%05d.pdf" % v.pk, r["Content-Disposition"])
+        r = self.client.get(url + "?solo=diferencias")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("-diferencias.pdf", r["Content-Disposition"])
+        self.client.force_login(self.luis)                       # otro lugar: no puede
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.logout()
+        self.assertIn("login", self.client.get(url)["Location"])  # sin sesión: al login
+
+    def test_pdf_de_verificacion_ajustada_sin_diferencias_y_con_muchas_filas(self):
+        self.contar(self.ana, {self.p1: 8, self.p2: 4})
+        v = VerificacionStock.objects.get()
+        ver.aplicar_ajustes(v, self.admin)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("panel:verificacion_pdf", args=[v.pk])).status_code, 200)
+        productos = [Producto.objects.create(nombre=f"Juguete {i}", precio=D("5")) for i in range(150)]
+        grande = ver.registrar_verificacion_stock(self.casa, self.ana, {p: i for i, p in enumerate(productos)}, False)
+        pdf = self.client.get(reverse("panel:verificacion_pdf", args=[grande.pk])).content
+        self.assertGreater(pdf.count(b"/Type /Page\n"), 1)       # varias hojas
+        sin = ver.registrar_verificacion_stock(self.casa, self.ana, {self.p2: self.stock(self.p2, self.casa)})
+        self.assertEqual(self.client.get(reverse("panel:verificacion_pdf", args=[sin.pk]) + "?solo=diferencias").status_code, 200)
+
+    def test_filas_de_la_hoja_de_conteo(self):
+        sens = Categoria.objects.create(nombre="Sensoriales", orden=2)
+        arm = Categoria.objects.create(nombre="Armables", orden=1)
+        Producto.objects.filter(pk=self.p1.pk).update(categoria=sens)
+        Producto.objects.filter(pk=self.p2.pk).update(categoria=arm)
+        sin_stock = Producto.objects.create(nombre="Agotado", precio=D("5"), categoria=arm)
+        sin_categoria = Producto.objects.create(nombre="Aaa peluche", precio=D("5"))
+        servicios.registrar_ingreso(sin_categoria, self.casa, 2, self.admin)
+        servicios.registrar_ingreso(self.p1, self.local, 99, self.admin)          # stock de OTRA ubicación: no cuenta
+        filas = ver.filas_hoja_conteo(self.casa)
+        self.assertEqual([(f["categoria"], f["nombre"], f["hay"]) for f in filas],
+                         [("Armables", "Cubo", 4), ("Sensoriales", "Pop it", 10), (None, "Aaa peluche", 2)])  # por categoría; sin categoría al final
+        self.assertNotIn("Agotado", [f["nombre"] for f in filas])                 # sin stock: no se lista…
+        self.assertIn("Agotado", [f["nombre"] for f in ver.filas_hoja_conteo(self.casa, completa=True)])  # …salvo «todo el catálogo»
+        servicios.registrar_venta(self.ana, [self.item(self.p2, self.casa, 6)])   # queda en -2 (por cubrir): se lista igual
+        self.assertEqual({f["nombre"]: f["hay"] for f in ver.filas_hoja_conteo(self.casa)}["Cubo"], -2)
+
+    def test_hoja_de_conteo_pdf_y_permisos(self):
+        url = reverse("panel:stock_hoja_conteo")
+        self.client.force_login(self.ana)                          # un solo lugar: no hace falta elegir
+        r = self.client.get(url)
+        self.assertEqual((r.status_code, r["Content-Type"], r.content[:4]), (200, "application/pdf", b"%PDF"))
+        self.assertIn("hoja-conteo-casa-", r["Content-Disposition"])
+        for extra in ("?ciego=1", "?todos=1", "?ciego=1&todos=1"):
+            self.assertEqual(self.client.get(url + extra).status_code, 200)
+        self.assertEqual(self.client.get(url + f"?ub={self.local.pk}").status_code, 403)   # el lugar de otro
+        self.assertEqual(self.client.get(url + "?ub=abc").status_code, 403)
+        self.client.force_login(self.admin)                        # varios lugares: debe elegir
+        self.assertRedirects(self.client.get(url), reverse("panel:verificar_stock"))
+        self.assertEqual(self.client.get(url + f"?ub={self.local.pk}").status_code, 200)
+        self.client.logout()
+        self.assertIn("login", self.client.get(url)["Location"])
+
+    def test_hoja_de_conteo_con_muchos_productos_usa_varias_hojas(self):
+        for i in range(120):
+            servicios.registrar_ingreso(Producto.objects.create(nombre=f"Juguete {i}", precio=D("5")), self.casa, i + 1, self.admin)
+        self.client.force_login(self.ana)
+        pdf = self.client.get(reverse("panel:stock_hoja_conteo")).content
+        self.assertGreater(pdf.count(b"/Type /Page\n"), 1)
+
+    def test_los_botones_de_pdf_estan_a_la_vista(self):
+        self.contar(self.ana, {self.p1: 8, self.p2: 4})
+        v = VerificacionStock.objects.get()
+        hoja = reverse("panel:stock_hoja_conteo")
+        self.client.force_login(self.ana)
+        self.assertContains(self.client.get(reverse("panel:stock")), f"{hoja}?ub={self.casa.pk}")
+        self.assertContains(self.client.get(reverse("panel:verificar_stock")), f"{hoja}?ub={self.casa.pk}&amp;ciego=1")
+        self.assertContains(self.client.get(reverse("panel:verificaciones")), reverse("panel:verificacion_pdf", args=[v.pk]))
+        r = self.client.get(reverse("panel:verificacion_detalle", args=[v.pk]))
+        self.assertContains(r, reverse("panel:verificacion_pdf", args=[v.pk]))
+        self.assertContains(r, "Solo diferencias")
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("panel:verificar_stock")), hoja)   # al elegir lugar también
+
+    def test_solo_las_diferencias(self):
+        self.contar(self.ana, {self.p1: 8, self.p2: 4})
+        v = VerificacionStock.objects.get()
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse("panel:verificacion_detalle", args=[v.pk]) + "?ver=diferencias")
+        self.assertEqual([i.producto for i in r.context["items"]], [self.p1])
+        self.assertEqual((r.context["faltan"], r.context["sobran"], r.context["n_ok"]), (2, 0, 1))
+
+
+class StockCirculoPorLugarTests(Base):
+    """Tarjetas de Stock: círculo + «Total» para que se entienda el stock por lugar y el de todos los lugares."""
+
+    def setUp(self):
+        super().setUp()
+        servicios.registrar_ingreso(self.p1, self.casa, 3, self.admin)
+        servicios.registrar_ingreso(self.p1, self.local, 2, self.admin)
+        servicios.registrar_ingreso(self.p2, self.casa, 1, self.admin)
+
+    def tarjeta(self, usuario, producto):
+        import re
+        self.client.force_login(usuario)
+        html = self.client.get(reverse("panel:stock")).content.decode()
+        m = re.search(r'<a class="p-prod[^>]*data-id="%d".*?</a>' % producto.pk, html, re.S)
+        self.assertIsNotNone(m, "no se encontró la tarjeta")
+        return m.group(0)
+
+    def test_la_tarjeta_trae_el_circulo_el_total_de_todos_los_lugares_y_el_stock_por_lugar(self):
+        t = self.tarjeta(self.admin, self.p1)
+        self.assertRegex(t, r"data-badge[^>]*>5</b>")                      # círculo sin filtro = total
+        self.assertIn('data-badge-total hidden', t)                       # «Total» oculto hasta filtrar por lugar
+        self.assertIn("Total <b>5</b>", t)
+        self.assertIn(f'data-u{self.casa.pk}="3"', t)                     # lo que usa el JS para el círculo por lugar
+        self.assertIn(f'data-u{self.local.pk}="2"', t)
+        self.assertIn(f'data-l="{self.casa.pk}"', t)                      # cada lugar de la lista, para resaltar el filtrado
+
+    def test_el_total_incluye_los_lugares_que_el_trabajador_solo_ve_de_referencia(self):
+        PerfilVendedor.objects.create(usuario=self.ana).ubicaciones.add(self.casa)
+        t = self.tarjeta(self.ana, self.p1)
+        self.assertRegex(t, r"data-badge[^>]*>3</b>")                      # círculo = lo suyo (Casa)
+        self.assertIn("Total <b>5</b>", t)                                # «Total» = todos los lugares (3 + 2 de Local)
+        t2 = self.tarjeta(self.ana, self.p2)
+        self.assertIn("Total <b>1</b>", t2)
+
+
+class MasVendidosTests(Base):
+    """Pestaña «Más vendidos»: ranking del más vendido al menos vendido, con stock actual."""
+
+    def setUp(self):
+        super().setUp()
+        self.p3 = Producto.objects.create(nombre="Pelota", precio=D("30.00"), categoria=self.cat)
+        self.p4 = Producto.objects.create(nombre="Nunca vendido", precio=D("5.00"))
+        for p in (self.p1, self.p2, self.p3):
+            servicios.registrar_ingreso(p, self.casa, 20, self.admin)
+        servicios.registrar_ingreso(self.p3, self.local, 10, self.admin)
+        self.v1 = servicios.registrar_venta(self.ana, [self.item(self.p1, self.casa, 3), self.item(self.p2, self.casa, 2)])
+        self.v2 = servicios.registrar_venta(self.ana, [self.item(self.p2, self.casa, 3)])
+        self.v3 = servicios.registrar_venta(self.admin, [self.item(self.p3, self.local, 1)])
+        self.url = reverse("panel:mas_vendidos")
+
+    def orden(self, usuario, **filtros):
+        self.client.force_login(usuario)
+        r = self.client.get(self.url, filtros)
+        self.assertEqual(r.status_code, 200)
+        return r, [f["producto"] for f in r.context["con_ventas"]]
+
+    def test_ranking_del_mas_al_menos_vendido(self):
+        r, orden = self.orden(self.admin)
+        self.assertEqual(orden, [self.p2, self.p1, self.p3])           # 5, 3 y 1 unidades
+        filas = {f["producto"]: f for f in r.context["con_ventas"]}
+        self.assertEqual([filas[p]["puesto"] for p in orden], [1, 2, 3])
+        self.assertEqual((filas[self.p2]["unidades"], filas[self.p2]["ventas"]), (5, 2))   # 2 ventas distintas
+        from .models import VentaItem
+        neto = sum(i.neto for i in VentaItem.objects.filter(producto=self.p2))      # lo realmente cobrado (con descuentos)
+        self.assertEqual(filas[self.p2]["monto"], neto)
+        self.assertLessEqual(neto, D("100"))
+        self.assertEqual(filas[self.p2]["barra"], 100)                 # la barra va relativa al más vendido
+        self.assertEqual(filas[self.p1]["barra"], 60)
+        self.assertEqual([p for p in (f["producto"] for f in r.context["sin_ventas"])], [self.p4])
+        self.assertContains(r, "🥇")
+        self.assertContains(r, "Nunca vendido")
+
+    def test_kpis(self):
+        r, _ = self.orden(self.admin)
+        k = r.context["kpi"]
+        self.assertEqual((k["unidades"], k["ventas"], k["productos"], k["total_productos"]), (9, 3, 3, 4))
+        self.assertEqual(k["monto"], self.v1.total + self.v2.total + self.v3.total)
+
+    def test_un_vendedor_solo_ve_sus_propias_ventas(self):
+        r, orden = self.orden(self.ana)
+        self.assertEqual(orden, [self.p2, self.p1])                    # lo que vendió el admin (Pelota) no cuenta
+        self.assertTrue(r.context["solo_mis_ventas"])
+        self.assertContains(r, "solo tus ventas")
+        self.assertEqual(r.context["kpi"]["ventas"], 2)
+        r, orden = self.orden(self.admin)
+        self.assertFalse(r.context["solo_mis_ventas"])
+
+    def test_las_ventas_anuladas_no_cuentan(self):
+        servicios.anular_venta(self.v2, self.admin, "error")
+        r, orden = self.orden(self.admin)
+        self.assertEqual({f["producto"]: f["unidades"] for f in r.context["con_ventas"]}[self.p2], 2)
+        self.assertEqual(r.context["kpi"]["ventas"], 2)
+
+    def test_filtros_de_periodo(self):
+        from django.utils import timezone
+        from datetime import timedelta
+        from .models import Venta
+        Venta.objects.filter(pk=self.v2.pk).update(creado=timezone.now() - timedelta(days=40))
+        _, orden = self.orden(self.admin, periodo="30")
+        self.assertEqual(orden, [self.p1, self.p2, self.p3])           # v2 (hace 40 días) queda fuera: Cubo baja a 2 unidades
+        r, _ = self.orden(self.admin, periodo="30")
+        self.assertEqual({f["producto"]: f["unidades"] for f in r.context["con_ventas"]}[self.p2], 2)
+        r, _ = self.orden(self.admin, periodo="todo")
+        self.assertEqual({f["producto"]: f["unidades"] for f in r.context["con_ventas"]}[self.p2], 5)
+        hoy = timezone.localdate()
+        r, _ = self.orden(self.admin, desde=(hoy - timedelta(days=60)).isoformat(), hasta=(hoy - timedelta(days=20)).isoformat())
+        self.assertEqual([f["producto"] for f in r.context["con_ventas"]], [self.p2])    # solo la de hace 40 días
+        self.assertEqual(r.context["periodo"], "rango")
+        self.assertEqual(self.client.get(self.url, {"periodo": "x", "desde": "basura"}).status_code, 200)
+
+    def test_filtros_de_lugar_categoria_y_busqueda(self):
+        _, orden = self.orden(self.admin, lugar=self.local.pk)         # vendido desde Local
+        self.assertEqual(orden, [self.p3])
+        _, orden = self.orden(self.admin, categoria=self.cat.pk)       # solo categoría Táctil (Pop it y Pelota)
+        self.assertEqual(orden, [self.p1, self.p3])
+        _, orden = self.orden(self.admin, q="cubo")
+        self.assertEqual(orden, [self.p2])
+        _, orden = self.orden(self.admin, q="J00")                     # por código
+        self.assertTrue(set(orden) <= {self.p1, self.p2, self.p3})
+
+    def test_los_sin_ventas_se_pueden_ocultar(self):
+        r, _ = self.orden(self.admin, sin_ventas="0")
+        self.assertEqual(r.context["sin_ventas"], [])
+        self.assertEqual(r.context["n_sin_ventas"], 1)
+        self.assertContains(r, "Mostrar los que no se vendieron")
+
+    def test_avisa_si_lo_mas_vendido_esta_agotado(self):
+        servicios.registrar_venta(self.ana, [self.item(self.p2, self.casa, 15)])   # p2: 20 − 5 − 15 = 0
+        r, orden = self.orden(self.admin)
+        self.assertEqual(orden[0], self.p2)
+        self.assertTrue(r.context["con_ventas"][0]["agotado"])
+        self.assertContains(r, "SIN STOCK")
+
+    def test_requiere_login(self):
+        self.client.logout()
+        self.assertIn("login", self.client.get(self.url)["Location"])
+
+
+class SinReponerTests(Base):
+    """Pestaña «Sin reponer»: productos sin stock que todavía no se reponen."""
+
+    def setUp(self):
+        super().setUp()
+        from django.utils import timezone
+        from datetime import timedelta
+        from .models import Venta
+        PerfilVendedor.objects.create(usuario=self.ana).ubicaciones.add(self.casa)
+        self.p3 = Producto.objects.create(nombre="Nunca tuvo", precio=D("5"))
+        self.p4 = Producto.objects.create(nombre="Solo en Local", precio=D("8"))
+        self.p5 = Producto.objects.create(nombre="Debe unidades", precio=D("9"))
+        self.p6 = Producto.objects.create(nombre="Con stock", precio=D("7"))
+        ahora = timezone.now()
+
+        def fechar(**filtro_y_fecha):
+            dias = filtro_y_fecha.pop("dias")
+            MovimientoStock.objects.filter(**filtro_y_fecha).update(creado=ahora - timedelta(days=dias))
+
+        # p1: repuesto hace 60 días, se vendió todo hace 40 días → agotado esperando reposición
+        servicios.registrar_ingreso(self.p1, self.casa, 5, self.admin); fechar(producto=self.p1, tipo="inicial", dias=60)
+        v = servicios.registrar_venta(self.ana, [self.item(self.p1, self.casa, 5)])
+        Venta.objects.filter(pk=v.pk).update(creado=ahora - timedelta(days=40)); fechar(producto=self.p1, tipo="venta", dias=40)
+        # p2: repuesto hace 10 días y agotado hace 3
+        servicios.registrar_ingreso(self.p2, self.casa, 2, self.admin); fechar(producto=self.p2, tipo="inicial", dias=10)
+        v = servicios.registrar_venta(self.ana, [self.item(self.p2, self.casa, 2)])
+        Venta.objects.filter(pk=v.pk).update(creado=ahora - timedelta(days=3)); fechar(producto=self.p2, tipo="venta", dias=3)
+        # p4: sin stock en Casa, pero hay 6 en Local
+        servicios.registrar_ingreso(self.p4, self.local, 6, self.admin)
+        # p5: se vendieron 2 sin stock registrado (queda en -2)
+        servicios.registrar_venta(self.ana, [self.item(self.p5, self.casa, 2)])
+        # p6: tiene stock → no debe aparecer
+        servicios.registrar_ingreso(self.p6, self.casa, 4, self.admin)
+        self.url = reverse("panel:sin_reponer")
+
+    def filas(self, usuario, **filtros):
+        self.client.force_login(usuario)
+        r = self.client.get(self.url, filtros)
+        self.assertEqual(r.status_code, 200)
+        return r, {f["producto"]: f for f in r.context["filas"]}, [f["producto"] for f in r.context["filas"]]
+
+    def test_lista_solo_lo_que_no_hay_y_ordena_por_tiempo_agotado(self):
+        r, filas, orden = self.filas(self.admin, lugar=self.casa.pk)
+        self.assertNotIn(self.p6, filas)                                # con stock: no aparece
+        self.assertEqual(orden[:2], [self.p1, self.p2])                 # agotado hace 40 días antes que hace 3
+        self.assertEqual(set(orden[2:]), {self.p3, self.p4, self.p5})   # sin historial de reposición: al final
+        self.assertTrue(all(f["nunca"] for f in (filas[self.p3], filas[self.p4], filas[self.p5])))
+
+    def test_fechas_y_demanda_de_lo_agotado(self):
+        _, filas, _ = self.filas(self.admin, lugar=self.casa.pk)
+        f = filas[self.p1]
+        self.assertEqual((f["dias_repuesto"], f["dias_salio"], f["demanda"], f["nunca"]), (60, 40, 5, False))
+        self.assertEqual((filas[self.p2]["dias_repuesto"], filas[self.p2]["dias_salio"]), (10, 3))
+
+    def test_dice_donde_si_hay_para_trasladar(self):
+        _, filas, _ = self.filas(self.admin, lugar=self.casa.pk)
+        self.assertEqual(filas[self.p4]["en_otros"], [("Local", 6)])
+        self.assertEqual(filas[self.p1]["en_otros"], [])
+
+    def test_cuenta_lo_vendido_sin_stock_registrado(self):
+        _, filas, _ = self.filas(self.admin, lugar=self.casa.pk)
+        self.assertEqual((filas[self.p5]["aqui"], filas[self.p5]["debe"]), (-2, 2))
+        self.assertEqual(filas[self.p1]["debe"], 0)
+
+    def test_sin_filtro_de_lugar_el_admin_ve_lo_que_no_hay_en_ningun_lugar(self):
+        _, filas, _ = self.filas(self.admin)
+        self.assertNotIn(self.p4, filas)                                # hay 6 en Local: no está agotado en total
+        self.assertIn(self.p1, filas)
+
+    def test_un_trabajador_ve_los_agotados_de_su_lugar(self):
+        r, filas, _ = self.filas(self.ana)                              # ana trabaja en Casa
+        self.assertIn(self.p4, filas)                                   # en SU lugar no hay, aunque haya en Local
+        self.assertEqual(filas[self.p4]["en_otros"], [("Local", 6)])
+        self.assertNotIn(self.p6, filas)
+        self.assertEqual(r.context["nombre_ambito"], None)
+
+    def test_ordenes_y_filtros(self):
+        _, _, orden = self.filas(self.admin, lugar=self.casa.pk, orden="demanda")
+        self.assertEqual(orden[0], self.p1)                             # 5 vendidas vs 2 de p2 y 0 del resto
+        _, _, orden = self.filas(self.admin, lugar=self.casa.pk, orden="reposicion")
+        self.assertEqual(orden[:2], [self.p1, self.p2])                 # última reposición hace 60 días antes que hace 10
+        _, _, orden = self.filas(self.admin, lugar=self.casa.pk, orden="nombre")
+        self.assertEqual(orden, sorted(orden, key=lambda p: p.nombre.lower()))
+        _, _, orden = self.filas(self.admin, lugar=self.casa.pk, solo_demanda="1")
+        self.assertEqual(set(orden), {self.p1, self.p2, self.p5})       # los que se vendían en 90 días
+        _, _, orden = self.filas(self.admin, lugar=self.casa.pk, nunca="0")
+        self.assertEqual(set(orden), {self.p1, self.p2})                # sin los que nunca tuvieron stock
+        _, _, orden = self.filas(self.admin, lugar=self.casa.pk, q="solo en")
+        self.assertEqual(orden, [self.p4])
+        self.assertEqual(self.client.get(self.url, {"lugar": "x", "orden": "x", "categoria": "x"}).status_code, 200)
+
+    def test_lo_que_lleva_mas_tiempo_agotado_va_antes_que_lo_repuesto_hace_mas(self):
+        from django.utils import timezone
+        from datetime import timedelta
+        # p2 se repuso hace 10 días pero se agotó hace 3; que p1 se haya repuesto hace más NO lo pone antes si se agotó después
+        MovimientoStock.objects.filter(producto=self.p1, tipo="venta").update(creado=timezone.now() - timedelta(days=2))
+        _, _, orden = self.filas(self.admin, lugar=self.casa.pk)
+        self.assertEqual(orden[:2], [self.p2, self.p1])                 # p2 agotado hace 3 días vs p1 hace 2
+        _, _, orden = self.filas(self.admin, lugar=self.casa.pk, orden="reposicion")
+        self.assertEqual(orden[:2], [self.p1, self.p2])                 # pero p1 se repuso hace más: gana en ese orden
+
+    def test_resumen_de_cifras(self):
+        r, _, _ = self.filas(self.admin, lugar=self.casa.pk)
+        k = r.context["kpi"]
+        self.assertEqual((k["agotados"], k["con_demanda"], k["mas_de_30"], k["nunca"], k["hay_en_otros"]), (5, 3, 1, 3, 1))
+
+    def test_el_resumen_no_cambia_con_los_filtros_de_la_lista(self):
+        r, filas, _ = self.filas(self.admin, lugar=self.casa.pk, solo_demanda="1")
+        self.assertEqual(r.context["kpi"]["agotados"], 5)               # las cifras son de TODO lo agotado
+        self.assertEqual(len(filas), 3)
+
+    def test_mensaje_cuando_todo_esta_repuesto(self):
+        for p in (self.p1, self.p2, self.p3, self.p5):
+            servicios.registrar_ingreso(p, self.casa, 10, self.admin)
+        servicios.registrar_ingreso(self.p4, self.casa, 3, self.admin)
+        r, filas, _ = self.filas(self.admin, lugar=self.casa.pk)
+        self.assertEqual(filas, {})
+        self.assertContains(r, "todo está repuesto")
+
+
+class PestanasDeStockTests(Base):
+    def test_las_tres_pestanas_se_ven_en_cada_pagina_y_marcan_la_actual(self):
+        self.client.force_login(self.admin)
+        for nombre in ("stock", "mas_vendidos", "sin_reponer"):
+            r = self.client.get(reverse(f"panel:{nombre}"))
+            self.assertContains(r, 'class="p-subtabs"')
+            self.assertContains(r, reverse("panel:mas_vendidos"))
+            self.assertContains(r, reverse("panel:sin_reponer"))
+            self.assertContains(r, f'href="{reverse("panel:" + nombre)}" class="on"')
+
+    def test_el_menu_principal_marca_stock_en_las_tres(self):
+        self.client.force_login(self.admin)
+        for nombre in ("mas_vendidos", "sin_reponer"):
+            html = self.client.get(reverse(f"panel:{nombre}")).content.decode()
+            self.assertRegex(html, r'href="%s"\s+class="on">Stock</a>' % reverse("panel:stock"))
+
+
 class VistasPorUbicacionTests(Base):
     def setUp(self):
         super().setUp()
@@ -1624,7 +2294,7 @@ class VistasPorUbicacionTests(Base):
     def test_stock_bajo_es_exactamente_una_unidad(self):
         js = open("static/js/panel_vista.js", encoding="utf-8").read()
         self.assertIn("bajo: (t, o) => t === 1,", js)
-        self.assertContains(self.client.get(reverse("panel:stock")), "Stock bajo (queda 1 unidad)")
+        self.assertContains(self.client.get(reverse("panel:stock")), "Queda solo 1 unidad")
 
     def test_hay_filtro_de_estado_y_vista_tabla(self):
         r = self.client.get(reverse("panel:stock"))

@@ -1,0 +1,49 @@
+{% extends "panel/base_panel.html" %}
+{% block titulo %}Más vendidos{% endblock %}
+{% block contenido %}
+{% include "panel/_stock_tabs.html" %}
+<div class="p-titulo"><h1>Más vendidos</h1>
+  <span class="p-soft">{{ etiqueta_periodo }}{% if solo_mis_ventas %} · solo tus ventas{% endif %}</span></div>
+<p class="p-soft">Del producto que más se vendió al que menos. Cada fila muestra cuántas unidades salieron, cuánto se cobró (ya con descuentos) y cuánto stock queda, para reponer a tiempo lo que más se mueve.</p>
+
+<form class="p-filtros" method="get">
+  <label>Período
+    <select name="periodo">{% for clave, texto in periodos %}<option value="{{ clave }}" {% if periodo == clave %}selected{% endif %}>{{ texto }}</option>{% endfor %}</select></label>
+  <label>o del <input type="date" name="desde" value="{{ f.desde }}"></label>
+  <label>al <input type="date" name="hasta" value="{{ f.hasta }}"></label>
+  <select name="categoria" aria-label="Categoría"><option value="">Todas las categorías</option>
+    {% for c in categorias %}<option value="{{ c.pk }}" {% if f.categoria == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}</select>
+  <select name="lugar" aria-label="Lugar de donde salió"><option value="">Vendido desde cualquier lugar</option>
+    {% for u in ubicaciones %}<option value="{{ u.pk }}" {% if f.lugar == u.pk|stringformat:"s" %}selected{% endif %}>Vendido desde {{ u.nombre }}</option>{% endfor %}</select>
+  <input type="search" name="q" value="{{ f.q }}" placeholder="Buscar por nombre o código…" autocomplete="off">
+  <input type="hidden" name="sin_ventas" value="0">
+  <label class="p-check"><input type="checkbox" name="sin_ventas" value="1" {% if f.sin_ventas == "1" %}checked{% endif %}> Mostrar los que no se vendieron</label>
+  <button class="p-btn p-btn-sec" type="submit">Aplicar</button>
+  <a class="p-btn p-btn-sec" href="{% url 'panel:mas_vendidos' %}">Limpiar</a>
+</form>
+
+<div class="p-kpis">
+  <div><span class="p-soft">Unidades vendidas</span><b>{{ kpi.unidades }}</b></div>
+  <div><span class="p-soft">Cobrado (con descuentos)</span><b>Bs. {{ kpi.monto|floatformat:0 }}</b></div>
+  <div><span class="p-soft">Ventas hechas</span><b>{{ kpi.ventas }}</b></div>
+  <div><span class="p-soft">Productos vendidos</span><b>{{ kpi.productos }} <small class="p-soft">de {{ kpi.total_productos }}</small></b></div>
+</div>
+
+<h2 class="p-lugares-t">Ranking</h2>
+<div class="p-rank">
+{% for f in con_ventas %}
+  {% include "panel/_fila_rank.html" with ranking=True %}
+{% empty %}
+  <p class="p-soft">No hay ventas en este período{% if f.q or f.categoria or f.lugar %} con esos filtros{% endif %}.</p>
+{% endfor %}
+</div>
+
+{% if sin_ventas %}
+<h2 class="p-lugares-t">Sin ventas en este período <small class="p-soft">({{ sin_ventas|length }})</small></h2>
+<div class="p-rank sin">
+  {% for f in sin_ventas %}{% include "panel/_fila_rank.html" with ranking=False %}{% endfor %}
+</div>
+{% elif n_sin_ventas %}
+<p class="p-soft">Hay {{ n_sin_ventas }} producto{{ n_sin_ventas|pluralize }} sin ventas en este período (oculto{{ n_sin_ventas|pluralize }}). Marca «Mostrar los que no se vendieron» para verlos.</p>
+{% endif %}
+{% endblock %}

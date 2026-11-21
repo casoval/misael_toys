@@ -602,10 +602,196 @@ def generar_pdf_lote(lote):
                            ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
     el += [KeepTogether([r])]
 
+    # Verificación del trabajador del lugar (si la entrada la necesita), por ubicación
+    if lote.requiere_verificacion and movs:
+        verifs = {v.ubicacion_id: v for v in lote.verificaciones.select_related("usuario")}
+        lineas = []
+        for ubicacion_id, nombre in sorted({m.ubicacion_id: m.ubicacion.nombre for m in movs}.items(), key=lambda x: x[1]):
+            v = verifs.get(ubicacion_id)
+            if v is None:
+                lineas.append(f"<b>{_esc(nombre)}:</b> pendiente de verificar")
+                continue
+            quien = _esc(v.usuario.username) if v.usuario else "—"
+            linea = f"<b>{_esc(nombre)}:</b> verificada por {quien} el {timezone.localtime(v.creado):%d/%m/%Y %H:%M}"
+            if v.observacion:
+                linea += f"<br/>Observación: {_esc(v.observacion)}"
+            lineas.append(linea)
+        el += [Spacer(1, 4 * mm), KeepTogether([Paragraph("VERIFICACIÓN DE LA ENTRADA", st["negrita"]),
+                                                Spacer(1, 1 * mm), Paragraph("<br/>".join(lineas), st["normal"])])]
+
     firmas = Table(
         [["", "", ""], [Paragraph("Entregado por", st["chico"]), "", Paragraph("Recibido / verificado por", st["chico"])]],
         colWidths=[70 * mm, 29 * mm, 70 * mm], rowHeights=[14 * mm, 5 * mm],
     )
+    firmas.setStyle(TableStyle([("LINEBELOW", (0, 0), (0, 0), 0.6, SOFT), ("LINEBELOW", (2, 0), (2, 0), 0.6, SOFT),
+                                ("LEFTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 1)]))
+    el += [Spacer(1, 8 * mm), KeepTogether([firmas, Spacer(1, 4 * mm),
+           Paragraph("Documento interno de control de inventario.", st["chico"])])]
+
+    pie = _dibujar_pie(config)
+    doc.build(el, onFirstPage=pie, onLaterPages=pie)
+    return buf.getvalue()
+
+
+# --------------------------------------------------------------------------
+# Hoja de conteo (stock actual de una ubicación, para guiarse al contar) — AYUDA, no cambia nada
+# --------------------------------------------------------------------------
+def generar_pdf_hoja_conteo(ubicacion, filas, ciego=False, completa=False):
+    """Hoja para llevar en mano al contar una ubicación: lo que dice el sistema (salvo en «conteo a ciegas»),
+    una casilla vacía «Contado» y otra para observaciones, agrupado por categoría. Al final, renglones libres
+    para productos que aparezcan y no estén en la lista.
+
+    `filas`: [{"codigo", "nombre", "categoria", "hay"}] ya ordenadas por categoría y nombre."""
+    config = ConfiguracionSitio.get()
+    st = _estilos()
+    buf = BytesIO()
+    doc = _documento(buf, f"Hoja de conteo {ubicacion.nombre}", config)
+    ahora = timezone.localtime()
+
+    el = [_cabecera(config, st, logo_alto_mm=26, logo_ancho_mm=40), Spacer(1, 4 * mm)]
+    el += [Paragraph(f"HOJA DE CONTEO · {_esc(ubicacion.nombre).upper()}", st["titulo"]), Spacer(1, 2 * mm)]
+    datos = [f"Stock según el sistema al {ahora:%d/%m/%Y %H:%M}",
+             "Es solo una <b>ayuda para contar</b>: no cambia el stock. Anota lo que cuentas y luego regístralo en "
+             "<b>Verificar stock</b>."]
+    if ciego:
+        datos.append("<b>Conteo a ciegas:</b> esta hoja no muestra las cantidades del sistema.")
+    datos.append(("Se listan todos los productos del catálogo." if completa else
+                  "Se listan los productos que el sistema dice que hay (los negativos son ventas por cubrir).")
+                 + f" Total: <b>{len(filas)}</b>.")
+    el += [Paragraph("<br/>".join(datos), st["normal"]), Spacer(1, 4 * mm)]
+
+    encabezado = ["N°", "Cód.", "Producto"] + ([] if ciego else ["Sistema"]) + ["Contado", "Observación"]
+    anchos = ([9 * mm, 17 * mm, 66 * mm, 18 * mm, 25 * mm, 34 * mm] if not ciego
+              else [9 * mm, 17 * mm, 84 * mm, 25 * mm, 34 * mm])
+    columnas = len(encabezado)
+    col_contado = columnas - 2
+    rows, subtitulos = [encabezado], []
+    categoria_actual, n = object(), 0
+    for f in filas:
+        if f["categoria"] != categoria_actual:
+            categoria_actual = f["categoria"]
+            subtitulos.append(len(rows))
+            rows.append([Paragraph(f"<b>{_esc(categoria_actual or 'Sin categoría')}</b>", st["normal"])] + [""] * (columnas - 1))
+        n += 1
+        fila = [str(n), f["codigo"] or "—", Paragraph(_esc(f["nombre"]), st["normal"])]
+        if not ciego:
+            fila.append(str(f["hay"]))
+        rows.append(fila + ["", ""])
+    if not filas:
+        rows.append(["", "", Paragraph("No hay productos con stock en el sistema.", st["chico"])] + [""] * (columnas - 3))
+    inicio_libres = len(rows)
+    rows.append([Paragraph("<b>Otros productos encontrados (no están en la lista)</b>", st["normal"])] + [""] * (columnas - 1))
+    for _ in range(5):
+        rows.append([""] * columnas)
+
+    tabla = _tabla_items(rows, anchos)
+    estilo = [("ALIGN", (0, 0), (0, -1), "CENTER"), ("ALIGN", (1, 0), (2, -1), "LEFT"),
+              ("ALIGN", (3, 0), (-1, -1), "CENTER"), ("ALIGN", (-1, 0), (-1, -1), "LEFT"),
+              ("TOPPADDING", (0, 1), (-1, -1), 6), ("BOTTOMPADDING", (0, 1), (-1, -1), 6),
+              ("BOX", (col_contado, 1), (col_contado, -1), 0.6, SOFT),
+              ("BOX", (col_contado + 1, 1), (col_contado + 1, -1), 0.6, SOFT),
+              ("INNERGRID", (col_contado, 1), (col_contado + 1, -1), 0.4, SOFT)]
+    if not ciego:
+        estilo.append(("FONTNAME", (3, 1), (3, -1), "Helvetica-Bold"))
+    for i in subtitulos + [inicio_libres]:
+        estilo += [("SPAN", (0, i), (-1, i)), ("BACKGROUND", (0, i), (-1, i), colors.HexColor("#E3F4F1")),
+                   ("ALIGN", (0, i), (-1, i), "LEFT"), ("BOX", (col_contado, i), (col_contado + 1, i), 0, colors.white)]
+    tabla.setStyle(TableStyle(estilo))
+    el += [tabla, Spacer(1, 8 * mm)]
+
+    firmas = Table([["", "", ""], [Paragraph("Contó", st["chico"]), "", Paragraph("Fecha", st["chico"])]],
+                   colWidths=[90 * mm, 20 * mm, 59 * mm], rowHeights=[12 * mm, 5 * mm])
+    firmas.setStyle(TableStyle([("LINEBELOW", (0, 0), (0, 0), 0.6, SOFT), ("LINEBELOW", (2, 0), (2, 0), 0.6, SOFT),
+                                ("LEFTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 1)]))
+    el += [KeepTogether([firmas])]
+
+    pie = _dibujar_pie(config)
+    doc.build(el, onFirstPage=pie, onLaterPages=pie)
+    return buf.getvalue()
+
+
+# --------------------------------------------------------------------------
+# Verificación de stock — documento INTERNO
+# --------------------------------------------------------------------------
+def generar_pdf_verificacion(verificacion, solo_diferencias=False):
+    """PDF de una verificación de stock: quién contó, dónde y cuándo; cada producto con lo que decía el
+    sistema, lo contado y la diferencia (las diferencias primero); y qué decidió el administrador."""
+    from .verificaciones import estado_verificacion_stock
+
+    config = ConfiguracionSitio.get()
+    st = _estilos()
+    buf = BytesIO()
+    numero = f"{verificacion.pk:05d}"
+    doc = _documento(buf, f"Verificación de stock {numero}", config)
+
+    items = list(verificacion.items.select_related("producto"))
+    items.sort(key=lambda i: (-abs(i.diferencia), i.producto.nombre.lower()))
+    con_dif = [i for i in items if i.diferencia]
+    n_ok = len(items) - len(con_dif)
+    sobran = sum(i.diferencia for i in con_dif if i.diferencia > 0)
+    faltan = -sum(i.diferencia for i in con_dif if i.diferencia < 0)
+    _, estado_txt = estado_verificacion_stock(verificacion.resolucion, len(con_dif))
+    fecha = timezone.localtime(verificacion.creado)
+
+    el = [_cabecera(config, st, logo_alto_mm=26, logo_ancho_mm=40), Spacer(1, 4 * mm)]
+    el += [Paragraph(f"VERIFICACIÓN DE STOCK N° {numero}", st["titulo"]), Spacer(1, 2 * mm)]
+    datos = [f"Ubicación: <b>{_esc(verificacion.ubicacion.nombre)}</b>",
+             f"Fecha: {fecha:%d/%m/%Y}  ·  Hora: {fecha:%H:%M}",
+             f"Contó: <b>{_esc(verificacion.usuario.username) if verificacion.usuario else '—'}</b>",
+             "Alcance: <b>" + ("Toda la ubicación" if verificacion.completa else "Solo algunos productos (revisión parcial)") + "</b>",
+             f"Resultado: <b>{_esc(estado_txt.replace('✓', '').strip())}</b>"]
+    if verificacion.nota:
+        datos.append(f"Nota: {_esc(verificacion.nota)}")
+    el += [Paragraph("<br/>".join(datos), st["normal"]), Spacer(1, 3 * mm)]
+
+    resumen = Table([[Paragraph(f"<b>Productos contados:</b> {len(items)}", st["normal"]),
+                      Paragraph(f"<b>Coinciden:</b> {n_ok}", st["normal"]),
+                      Paragraph(f"<b>Con diferencia:</b> {len(con_dif)}", st["normal"]),
+                      Paragraph(f"<b>Sobran / Faltan:</b> +{sobran} / -{faltan}", st["normal"])]],
+                    colWidths=[45 * mm, 30 * mm, 40 * mm, 54 * mm])
+    resumen.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 1, TEAL), ("LINEBELOW", (0, 0), (-1, 0), 0.4, CLAY),
+                                 ("LEFTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 3),
+                                 ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
+    el += [resumen, Spacer(1, 3 * mm)]
+
+    if verificacion.resolucion:
+        decision = ("el stock se <b>ajustó a lo contado</b>" if verificacion.resolucion == "ajustada"
+                    else "se <b>dejó el stock como estaba</b>")
+        cuando = timezone.localtime(verificacion.resuelta_en) if verificacion.resuelta_en else None
+        el += [Paragraph(f"Revisada por <b>{_esc(verificacion.resuelta_por.username) if verificacion.resuelta_por else '—'}</b>"
+                         + (f" el {cuando:%d/%m/%Y %H:%M}" if cuando else "") + f": {decision}.", st["normal"]), Spacer(1, 3 * mm)]
+    elif con_dif:
+        el += [Paragraph("<b>Pendiente de revisión:</b> un administrador debe decidir si se ajusta el stock.", st["normal"]),
+               Spacer(1, 3 * mm)]
+
+    mostrados = con_dif if solo_diferencias else items
+    filas = [["N°", "Cód.", "Producto", "Sistema", "Contado", "Diferencia"]]
+    rojas, verdes, resaltadas = [], [], []
+    for n, i in enumerate(mostrados, start=1):
+        d = i.diferencia
+        filas.append([str(n), i.producto.codigo or "—", Paragraph(_esc(i.producto.nombre), st["normal"]),
+                      str(i.esperado), str(i.contado), (f"{d:+d}" + (" (sobra)" if d > 0 else " (falta)")) if d else "OK"])
+        if d:
+            resaltadas.append(n)
+            (verdes if d > 0 else rojas).append(n)
+    if not mostrados:
+        filas.append(["", "", Paragraph("Ningún producto tuvo diferencia." if solo_diferencias else "Sin productos contados.", st["chico"]), "", "", ""])
+    tabla = _tabla_items(filas, [9 * mm, 17 * mm, 70 * mm, 21 * mm, 21 * mm, 31 * mm])
+    estilo = [("ALIGN", (0, 0), (1, -1), "CENTER"), ("ALIGN", (2, 0), (2, -1), "LEFT"), ("ALIGN", (3, 0), (-1, -1), "CENTER"),
+              ("FONTNAME", (4, 1), (5, -1), "Helvetica-Bold")]
+    for n in resaltadas:
+        estilo.append(("BACKGROUND", (0, n), (-1, n), colors.HexColor("#FFF4E0")))
+    for n in rojas:
+        estilo.append(("TEXTCOLOR", (5, n), (5, n), colors.HexColor("#C0392B")))
+    for n in verdes:
+        estilo.append(("TEXTCOLOR", (5, n), (5, n), colors.HexColor("#2E8B3D")))
+    tabla.setStyle(TableStyle(estilo))
+    el += [tabla]
+    if solo_diferencias and n_ok:
+        el += [Spacer(1, 2 * mm), Paragraph(f"Además, {n_ok} producto{'s' if n_ok != 1 else ''} coincide{'n' if n_ok != 1 else ''} con el sistema (no se listan).", st["chico"])]
+
+    firmas = Table([["", "", ""], [Paragraph("Contó", st["chico"]), "", Paragraph("Revisó (administrador)", st["chico"])]],
+                   colWidths=[70 * mm, 29 * mm, 70 * mm], rowHeights=[14 * mm, 5 * mm])
     firmas.setStyle(TableStyle([("LINEBELOW", (0, 0), (0, 0), 0.6, SOFT), ("LINEBELOW", (2, 0), (2, 0), 0.6, SOFT),
                                 ("LEFTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 1)]))
     el += [Spacer(1, 8 * mm), KeepTogether([firmas, Spacer(1, 4 * mm),

@@ -217,7 +217,7 @@ def repartir_total(pesos, total):
 
 
 @transaction.atomic
-def carga_masiva(cambios, modo, usuario, nota="", origen=None):
+def carga_masiva(cambios, modo, usuario, nota="", origen=None, requiere_verificacion=None):
     """Carga de stock de muchos productos a la vez.
 
     `cambios`: lista de (producto, ubicacion, cantidad).
@@ -229,7 +229,11 @@ def carga_masiva(cambios, modo, usuario, nota="", origen=None):
     (se juntan en un solo movimiento); en modo «fijar» vale el último valor."""
     modo = LoteStock.FIJAR if modo == "fijar" else LoteStock.SUMAR
     etiqueta = origen or ("Conteo en lote" if modo == LoteStock.FIJAR else "Carga en lote")
-    lote = LoteStock.objects.create(usuario=usuario, modo=modo, nota=(nota or "")[:200])
+    if requiere_verificacion is None:
+        # Lo que LLEGA (modo sumar) lo confirma el trabajador del lugar; un conteo (fijar) ya es una verificación.
+        requiere_verificacion = modo == LoteStock.SUMAR
+    lote = LoteStock.objects.create(usuario=usuario, modo=modo, nota=(nota or "")[:200],
+                                    requiere_verificacion=requiere_verificacion)
 
     juntos = {}  # (producto, ubicacion) -> cantidad; conserva el orden de llegada
     for producto, ubicacion, cantidad in cambios:

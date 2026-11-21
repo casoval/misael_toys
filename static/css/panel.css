@@ -470,3 +470,90 @@ kbd { background: #f0ece2; border: 1px solid #d8d1bf; border-radius: .25rem; pad
 .p-fila-lote { display: flex; gap: .5rem; align-items: stretch; }
 .p-fila-lote .p-fila-venta { flex: 1; min-width: 0; }
 .p-fila-lote .p-pdf { align-self: center; white-space: nowrap; }
+
+/* Verificación de entradas y de stock */
+.p-nav-n { background: #c0392b; color: #fff; border-radius: 999px; font-size: .68rem; padding: 0 .38rem; font-weight: 800; line-height: 1.3; }
+.p-nav a.on .p-nav-n { background: #fff; color: #c0392b; }
+.p-tag.ok { background: #2e8b3d; }
+.p-tag.pend { background: #c0392b; }
+.p-tag.obs { background: #c77a16; }
+.p-tag.gris { background: #8a8579; }
+.p-verif { border-left: 4px solid #c77a16; }
+.p-verif.hecha { border-left-color: #2e8b3d; }
+.p-verif.obs { border-left-color: #c77a16; background: #fffaf0; }
+.p-verif textarea { width: 100%; min-height: 4.2rem; }
+.p-dif.mas { color: #2e8b3d; font-weight: 800; }
+.p-dif.menos { color: #c0392b; font-weight: 800; }
+.p-fila-dif { background: #fff4e0 !important; }
+.p-ciego .p-sist, .p-ciego [data-dif] { visibility: hidden; }
+.p-sist.neg { color: #c0392b; font-weight: 700; }
+.p-sist.cero { color: #8a8579; }
+.p-ub-estado { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; }
+
+/* Stock: con un lugar filtrado, el círculo es el stock de ese lugar y «Total» es el de todos los lugares */
+.p-badge-total { position: absolute; top: 2.05rem; right: .3rem; background: #fff; color: var(--teal-dark); border: 1px solid var(--teal);
+  border-radius: 999px; font-size: .62rem; font-weight: 700; padding: 0 .4rem; line-height: 1.5; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.p-badge-total[hidden] { display: none; }
+.p-badge-total b { color: var(--ink); }
+.p-prod.por-lugar .p-badge { font-size: 1rem; min-width: 1.9rem; }
+.p-prod-lugares .sel { background: #E3F4F1; border-radius: .3rem; padding: 0 .3rem; }
+.p-prod-lugares .sel, .p-prod-lugares .sel b { color: var(--teal-dark); font-weight: 800; font-style: normal; }
+.vista-lista .p-badge-total { position: static; order: 4; font-size: .7rem; padding: .05rem .5rem; }
+
+/* ---------- Stock: totales por lugar claros ---------- */
+.p-lugares-t { font-size: 1rem; margin: .5rem 0 .1rem; color: var(--teal-dark); }
+.p-lugares-ayuda { margin: 0 0 .4rem; font-size: .8rem; }
+.p-prods-t { margin-top: .9rem; }
+.p-resumen-ub .p-rub { display: flex; flex-direction: column; align-items: flex-start; gap: .05rem; min-width: 12rem; padding: .45rem .8rem; border-width: 2px; }
+.p-rub .p-rub-num { font-size: .85rem; }
+.p-rub .p-rub-num b { font-size: 1.5rem; line-height: 1.1; margin-right: .15rem; }
+.p-rub .p-rub-sub { font-size: .76rem; color: var(--ink-soft); }
+.p-rub.on .p-rub-sub, .p-rub.on .p-rub-num, .p-rub.on .p-rub-num b { color: #fff; }
+.p-rub.on .p-rub-neg { color: #ffe3de; }
+.p-rub.otra .p-rub-num, .p-rub.otra .p-rub-sub { color: #7d8791; }
+.p-rub.otra.on .p-rub-num, .p-rub.otra.on .p-rub-sub { color: #fff; }
+.p-rub-total { border-color: var(--teal-dark); background: #E3F4F1; }
+.p-rub-total .p-rub-n { color: var(--teal-dark); }
+.p-rub-total.on { background: var(--teal-dark); border-color: var(--teal-dark); }
+.p-rub-total.on .p-rub-n { color: #fff; }
+.p-fresumen b { color: var(--ink); }
+.p-fresumen2 { color: var(--teal-dark); font-weight: 600; }
+.p-tabla .t-todos { font-weight: 800; }
+
+/* ---------- Pestañas de Stock, rankings y filas con imagen ---------- */
+.p-subtabs { display: flex; gap: .3rem; flex-wrap: wrap; margin: .1rem 0 .6rem; border-bottom: 2px solid var(--clay); }
+.p-subtabs a { padding: .4rem .9rem; border-radius: .6rem .6rem 0 0; color: var(--ink-soft); text-decoration: none; font-weight: 600; font-size: .92rem;
+  border: 1px solid transparent; border-bottom: 0; margin-bottom: -2px; }
+.p-subtabs a:hover { color: var(--teal-dark); background: #f1f7f6; }
+.p-subtabs a.on { background: #fff; color: var(--teal-dark); border-color: var(--clay); border-bottom: 2px solid #fff; }
+.p-total-general { margin: .5rem 0 0; font-size: 1rem; color: var(--teal-dark); }
+.p-total-general b { font-size: 1.25rem; }
+
+.p-rank { display: flex; flex-direction: column; gap: .4rem; margin: .3rem 0 .8rem; }
+.p-rank-fila { display: flex; align-items: center; gap: .7rem; background: #fff; border: 1px solid var(--clay); border-radius: .7rem;
+  padding: .4rem .7rem .4rem .5rem; color: var(--ink); text-decoration: none; }
+.p-rank-fila:hover { border-color: var(--teal); box-shadow: 0 1px 6px rgba(0,0,0,.08); }
+.p-rank-fila.agotado { background: #fff8f7; }
+.p-rank-n { flex: none; width: 2.4rem; text-align: center; font-weight: 800; font-size: 1.15rem; color: var(--teal-dark); }
+.p-rank-foto { flex: none; width: 4.2rem; height: 4.2rem; border-radius: .55rem; overflow: hidden; background: #f1efe9; }
+.p-rank-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.p-rank-cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .15rem; }
+.p-rank-nom { line-height: 1.25; }
+.p-rank-barra { display: block; height: .45rem; background: #eef2f1; border-radius: 999px; overflow: hidden; max-width: 26rem; }
+.p-rank-barra i { display: block; height: 100%; background: var(--teal); border-radius: 999px; }
+.p-rank-meta, .p-rank-stock { font-size: .8rem; }
+.p-rank-lugares { margin-left: .2rem; }
+.p-rank-otros { font-size: .8rem; color: #1f7a45; }
+.p-rank-cifras { flex: none; display: flex; flex-direction: column; align-items: flex-end; text-align: right; line-height: 1.15; min-width: 5.5rem; }
+.p-rank-cifras b { font-size: 1.5rem; color: var(--teal-dark); }
+.p-rank-cifras b.nunca { font-size: 1.1rem; color: #8a8579; }
+.p-rank-cifras small { color: var(--ink-soft); font-size: .72rem; }
+.p-rank.sin .p-rank-fila { padding: .25rem .6rem .25rem .4rem; opacity: .85; }
+.p-rank.sin .p-rank-foto { width: 2.8rem; height: 2.8rem; }
+@media (max-width: 640px) {
+  .p-rank-fila { gap: .45rem; padding: .35rem .5rem .35rem .35rem; }
+  .p-rank-n { width: 1.7rem; font-size: .95rem; }
+  .p-rank-foto { width: 3.2rem; height: 3.2rem; }
+  .p-rank-cifras { min-width: 3.8rem; }
+  .p-rank-cifras b { font-size: 1.2rem; }
+}

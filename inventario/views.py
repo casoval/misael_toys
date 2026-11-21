@@ -18,11 +18,12 @@ from django.views.decorators.http import require_POST
 from catalogo.models import Atributo, Categoria, ConfiguracionSitio, Filamento, Producto, ValorAtributo
 
 from . import servicios
+from . import verificaciones as ver
 from . import catalogo_pdf
 from .fotos import foto_panel
 from .lineas import leer_costeo, leer_decimal, leer_lineas, leer_piezas_a_medida
 from .models import (
-    Cotizacion, CotizacionItem, CotizacionItemPersonalizado, FotoItemPersonalizado, LoteStock, MovimientoStock, PerfilVendedor, Stock, Ubicacion, Venta, VentaItem,
+    Cotizacion, CotizacionItem, CotizacionItemPersonalizado, FotoItemPersonalizado, LoteStock, MovimientoStock, PerfilVendedor, Stock, Ubicacion, Venta, VentaItem, VerificacionLote,
     ids_ubicaciones_propias,
 )
 from .pdf import generar_pdf_cotizacion, generar_pdf_lote, generar_pdf_recibo
@@ -151,8 +152,17 @@ def stock_lista(request):
             "agotados": sum(1 for c in cants if c <= 0),
             "por_cubrir": sum(-c for c in cants if c < 0),
         })
+    # Todos los lugares juntos (lo que tienen mis lugares + las demás ubicaciones)
+    todos = [f["total"] + f["total_otras"] for f in filas]
+    total_general = {
+        "unidades": sum(todos),
+        "productos": sum(1 for t in todos if t > 0),
+        "agotados": sum(1 for t in todos if t <= 0),
+        "por_cubrir": sum(-l["cantidad"] for f in filas for l in f["lugares"] if l["cantidad"] < 0),
+    }
     return render(request, "panel/stock_lista.html", {
         "filas": filas, "ubicaciones": ubicaciones, "resumen_ub": resumen_ub, "ids_propias": propias,
+        "total_general": total_general,
         "total_productos": len(filas),
         "hay_otras": any(u.pk not in propias for u in ubicaciones),
         "mis_ubicaciones": [u for u in ubicaciones if u.pk in propias],
@@ -179,6 +189,7 @@ def stock_producto(request, pk):
         "hay_otras": len(mios) < len(lugares),
         "total": sum(l["cantidad"] for l in mios),
         "total_otras": sum(l["cantidad"] for l in lugares if not l["propia"]),
+        "total_general": sum(l["cantidad"] for l in lugares),
         "por_cubrir": sum(-l["cantidad"] for l in mios if l["cantidad"] < 0),
         "ventas_recientes": ventas_recientes, "movimientos": movimientos,
     })
@@ -277,22 +288,33 @@ def _ubicacion(pk):
 
 
 # --------------------------------------------------------------------------
-# Lotes de stock e historial de movimientos (solo admin)
+# Entradas (lotes) de stock: verlas, verificarlas e imprimirlas
 # --------------------------------------------------------------------------
-@solo_admin
+def _mis_ubicaciones(usuario):
+    """None = todas (admin); si no, ids de las ubicaciones donde trabaja el usuario."""
+    return None if usuario.is_staff else {u.pk for u in ver.ubicaciones_del_usuario(usuario)}
+
+
+@login_required
 def lotes_lista(request):
-    """Todas las cargas en lote hechas, para revisarlas (quién, cuándo, modo, cuánto)."""
-    qs = LoteStock.objects.select_related("usuario")
+    """Entradas de stock (cargas en lote e ingresos sueltos). El admin ve todas; el trabajador, las de su lugar.
+    Muestra si ya fueron verificadas."""
+    mias = _mis_ubicaciones(request.user)
+    qs = LoteStock.objects.all()
+    if mias is not None:
+        qs = qs.filter(pk__in=MovimientoStock.objects.filter(ubicacion_id__in=mias).values("lote_id"))
     texto = request.GET.get("q", "").strip()
     modo = request.GET.get("modo", "")
+    estado = request.GET.get("estado", "")
     usuario = request.GET.get("usuario", "")
     desde, hasta = _fecha(request.GET.get("desde")), _fecha(request.GET.get("hasta"))
     if texto:
-        cond = (Q(nota__icontains=texto) | Q(usuario__username__icontains=texto)
-                | Q(movimientos__producto__nombre__icontains=texto) | Q(movimientos__producto__codigo__icontains=texto))
+        de_productos = MovimientoStock.objects.filter(
+            Q(producto__nombre__icontains=texto) | Q(producto__codigo__icontains=texto)).values("lote_id")
+        cond = Q(nota__icontains=texto) | Q(usuario__username__icontains=texto) | Q(pk__in=de_productos)
         if texto.lstrip("#").isdigit():
             cond |= Q(pk=int(texto.lstrip("#")))
-        qs = qs.filter(cond).distinct()
+        qs = qs.filter(cond)
     if modo in (LoteStock.SUMAR, LoteStock.FIJAR):
         qs = qs.filter(modo=modo)
     else:
@@ -303,39 +325,99 @@ def lotes_lista(request):
         qs = qs.filter(creado__date__gte=desde)
     if hasta:
         qs = qs.filter(creado__date__lte=hasta)
-    lotes = list(qs.annotate(
-        n_productos=Count("movimientos__producto", distinct=True),
-        neto=Sum("movimientos__cantidad"),
+    pendientes = ver.entradas_por_verificar(mias)
+    if estado == "por_verificar":
+        qs = qs.filter(pk__in=pendientes)
+    elif estado == "verificadas":
+        qs = qs.filter(requiere_verificacion=True).exclude(pk__in=ver.entradas_por_verificar(None))
+    elif estado == "con_observacion":
+        qs = qs.filter(pk__in=VerificacionLote.objects.exclude(observacion="").values("lote_id"))
+    else:
+        estado = ""
+    lotes = list(qs.select_related("usuario").annotate(
+        n_productos=Count("movimientos__producto", distinct=True), neto=Sum("movimientos__cantidad"),
     )[:200])
+
+    ids = [l.pk for l in lotes]
+    ubicaciones_de, verifs_de = {}, {}
+    for lote_id, ubicacion_id in MovimientoStock.objects.filter(lote_id__in=ids).values_list("lote_id", "ubicacion_id").distinct():
+        ubicaciones_de.setdefault(lote_id, set()).add(ubicacion_id)
+    for v in VerificacionLote.objects.filter(lote_id__in=ids).select_related("usuario", "ubicacion"):
+        verifs_de.setdefault(v.lote_id, []).append(v)
+    for l in lotes:
+        l.estado = ver.estado_entrada(l.requiere_verificacion, ubicaciones_de.get(l.pk, set()), verifs_de.get(l.pk, []))
+        l.estado_txt = ver.ETIQUETAS_ENTRADA[l.estado]
+        l.pendiente_mio = l.pk in pendientes
     return render(request, "panel/lotes_lista.html", {
-        "lotes": lotes, "modos": LoteStock.MODOS,
+        "lotes": lotes, "modos": LoteStock.MODOS, "n_pendientes": len(pendientes),
         "usuarios": User.objects.filter(lotes_stock__isnull=False).distinct(),
-        "f": {"q": texto, "modo": modo, "usuario": usuario,
+        "f": {"q": texto, "modo": modo, "estado": estado, "usuario": usuario,
               "desde": desde.isoformat() if desde else "", "hasta": hasta.isoformat() if hasta else ""},
     })
 
 
-@solo_admin
-def lote_detalle(request, pk):
+def _lote_visible(request, pk):
     lote = get_object_or_404(LoteStock.objects.select_related("usuario"), pk=pk)
+    if not ver.puede_ver_lote(request.user, lote):
+        raise PermissionDenied
+    return lote
+
+
+@login_required
+def lote_detalle(request, pk):
+    lote = _lote_visible(request, pk)
     movs = list(lote.movimientos.select_related("producto", "ubicacion").order_by("producto__nombre", "ubicacion__orden"))
     por_ubicacion = {}
     for m in movs:
-        r = por_ubicacion.setdefault(m.ubicacion.pk, {"nombre": m.ubicacion.nombre, "unidades": 0, "productos": 0})
+        r = por_ubicacion.setdefault(m.ubicacion.pk, {"ubicacion": m.ubicacion, "nombre": m.ubicacion.nombre, "unidades": 0, "productos": 0})
         r["unidades"] += m.cantidad
         r["productos"] += 1
+    verifs = {v.ubicacion_id: v for v in lote.verificaciones.select_related("usuario")}
+    ids_lote = set(por_ubicacion)
+    por_hacer = ver.ubicaciones_que_puede_verificar(request.user, ids_lote) - set(verifs) if lote.requiere_verificacion else set()
+    for r in por_ubicacion.values():
+        r["verificacion"] = verifs.get(r["ubicacion"].pk)
+    estado = ver.estado_entrada(lote.requiere_verificacion, ids_lote, list(verifs.values()))
     return render(request, "panel/lote_detalle.html", {
         "lote": lote, "movs": movs, "por_ubicacion": list(por_ubicacion.values()),
         "unidades": sum(m.cantidad for m in movs),
         "n_productos": len({m.producto_id for m in movs}),
         "con_saldos": any(m.antes is not None for m in movs),  # las entradas antiguas recreadas no los tienen
+        "estado": estado, "estado_txt": ver.ETIQUETAS_ENTRADA[estado],
+        "puede_verificar": bool(por_hacer), "ubicaciones_a_verificar": sorted(
+            (por_ubicacion[i]["nombre"] for i in por_hacer if i in por_ubicacion)),
+        "hay_verificaciones": bool(verifs),
     })
 
 
+@login_required
+@require_POST
+def lote_verificar(request, pk):
+    """El trabajador del lugar confirma que revisó la entrada (con observación opcional)."""
+    lote = _lote_visible(request, pk)
+    try:
+        n = ver.verificar_entrada(lote, request.user, request.POST.get("observacion", ""))
+        messages.success(request, "Entrada verificada. Gracias por revisarla." if n == 1
+                         else f"Entrada verificada en {n} ubicaciones. Gracias por revisarla.")
+    except ErrorNegocio as e:
+        messages.error(request, str(e))
+    return redirect("panel:lote_detalle", pk=lote.pk)
+
+
 @solo_admin
+@require_POST
+def lote_reabrir(request, pk):
+    """Por si alguien confirmó por error: la entrada vuelve a «por verificar»."""
+    lote = get_object_or_404(LoteStock, pk=pk)
+    n = ver.reabrir_entrada(lote)
+    messages.success(request, "La entrada volvió a «por verificar»." if n else "Esa entrada no tenía verificaciones.")
+    return redirect("panel:lote_detalle", pk=lote.pk)
+
+
+@login_required
 def lote_pdf(request, pk):
-    """PDF de una entrada de productos (lote): qué entró, dónde, y lo que había / quedó."""
-    lote = get_object_or_404(LoteStock.objects.select_related("usuario"), pk=pk)
+    """PDF de una entrada de productos (lote): qué entró, dónde, lo que había / quedó y su verificación."""
+    lote = _lote_visible(request, pk)
     respuesta = HttpResponse(generar_pdf_lote(lote), content_type="application/pdf")
     respuesta["Content-Disposition"] = f'inline; filename="entrada-{lote.pk:05d}.pdf"'
     return respuesta

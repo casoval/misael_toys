@@ -1,0 +1,46 @@
+{% extends "panel/base_panel.html" %}
+{% block titulo %}Verificaciones de stock{% endblock %}
+{% block contenido %}
+<p><a href="{% url 'panel:verificar_stock' %}">← Verificar stock</a></p>
+<h1>Verificaciones de stock</h1>
+<p class="p-soft">Historial de conteos físicos. Los de este lugar quedan aquí con sus diferencias{% if user.is_staff %}; tú decides si se ajusta el stock o se deja como está{% endif %}.</p>
+
+{% if n_por_revisar and f.estado != 'por_revisar' %}<div class="p-msg warning">⚠ Hay <b>{{ n_por_revisar }}</b> verificación{{ n_por_revisar|pluralize:",es" }} con diferencias por revisar. <a href="?estado=por_revisar">Ver solo esas</a></div>{% endif %}
+
+<div class="p-card">
+  {% for e in estados %}<div class="p-linea"><b>{{ e.ubicacion.nombre }}</b>
+    {% if e.ultima %}<span class="p-soft">última verificación completa: {{ e.ultima|date:"d/m/Y" }} (hace {{ e.dias }} día{{ e.dias|pluralize }})</span>{% else %}<span class="p-soft">nunca verificada</span>{% endif %}
+    {% if e.vencida %}<span class="p-tag pend">TOCA VERIFICAR</span>{% else %}<span class="p-tag ok">AL DÍA</span>{% endif %}</div>{% endfor %}
+</div>
+
+<form class="p-filtros" method="get">
+  <select name="ubicacion" aria-label="Ubicación"><option value="">Todas las ubicaciones</option>
+    {% for u in ubicaciones %}<option value="{{ u.pk }}" {% if f.ubicacion == u.pk|stringformat:"s" %}selected{% endif %}>{{ u.nombre }}</option>{% endfor %}
+  </select>
+  <select name="estado" aria-label="Estado">
+    <option value="">Todas</option>
+    <option value="por_revisar" {% if f.estado == 'por_revisar' %}selected{% endif %}>Diferencias por revisar</option>
+    <option value="con_diferencias" {% if f.estado == 'con_diferencias' %}selected{% endif %}>Con diferencias</option>
+    <option value="sin_diferencias" {% if f.estado == 'sin_diferencias' %}selected{% endif %}>Sin diferencias</option>
+  </select>
+  <label>Desde <input type="date" name="desde" value="{{ f.desde }}"></label>
+  <label>Hasta <input type="date" name="hasta" value="{{ f.hasta }}"></label>
+  <button class="p-btn p-btn-sec" type="submit">Filtrar</button>
+  {% if f.ubicacion or f.estado or f.desde or f.hasta %}<a class="p-btn p-btn-sec" href="{% url 'panel:verificaciones' %}">Limpiar</a>{% endif %}
+</form>
+
+<div class="p-lista">
+{% for v in verificaciones %}
+  <div class="p-fila-lote">
+  <a class="p-fila-venta" href="{% url 'panel:verificacion_detalle' v.pk %}">
+    <div><strong>Verificación #{{ v.pk }} · {{ v.ubicacion.nombre }}</strong> <span class="p-soft">{{ v.creado|date:"d/m/Y H:i" }}</span>
+      <span class="p-tag {% if v.estado == 'ok' or v.estado == 'ajustada' %}ok{% elif v.estado == 'por_revisar' %}pend{% else %}gris{% endif %}">{{ v.estado_txt|upper }}</span>
+      {% if not v.completa %}<span class="p-tag gris">PARCIAL</span>{% endif %}<br>
+      <span class="p-soft">{{ v.usuario.username|default:"—" }} · {{ v.n_items }} producto{{ v.n_items|pluralize }} contado{{ v.n_items|pluralize }}{% if v.n_dif %} · <b>{{ v.n_dif }} con diferencia</b>{% endif %}</span>
+      {% if v.nota %}<br><span class="p-codigos">{{ v.nota }}</span>{% endif %}</div>
+  </a>
+  <a class="p-btn p-btn-sec p-pdf" href="{% url 'panel:verificacion_pdf' v.pk %}" target="_blank" rel="noopener" title="Imprimir esta verificación en PDF">🖨 PDF</a>
+  </div>
+{% empty %}<p class="p-soft">{% if f.ubicacion or f.estado or f.desde or f.hasta %}No hay verificaciones con esos filtros. <a href="{% url 'panel:verificaciones' %}">Quitar los filtros</a>{% else %}Todavía no se hizo ninguna verificación.{% endif %}</p>{% endfor %}
+</div>
+{% endblock %}

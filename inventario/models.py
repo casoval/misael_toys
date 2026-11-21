@@ -97,6 +97,9 @@ class LoteStock(models.Model):
     nota = models.CharField(max_length=200, blank=True)
     aplicados = models.PositiveIntegerField(default=0, help_text="Cantidades que cambiaron el stock")
     sin_cambio = models.PositiveIntegerField(default=0, help_text="Cantidades que ya eran iguales (modo fijar)")
+    # Las entradas nuevas (mercadería que llega) las confirma el trabajador del lugar. No lo piden los conteos
+    # (modo fijar), los ajustes por verificación ni las entradas antiguas recreadas.
+    requiere_verificacion = models.BooleanField(default=True)
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -106,6 +109,69 @@ class LoteStock(models.Model):
 
     def __str__(self):
         return f"Lote #{self.pk} ({self.get_modo_display()})"
+
+
+class VerificacionLote(models.Model):
+    """«Revisé esta entrada y llegó bien», con una observación opcional.
+    Una por (entrada, ubicación): cada trabajador confirma la parte de SU lugar."""
+
+    lote = models.ForeignKey(LoteStock, on_delete=models.CASCADE, related_name="verificaciones")
+    ubicacion = models.ForeignKey(Ubicacion, on_delete=models.PROTECT, related_name="verificaciones_entradas")
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    observacion = models.CharField(max_length=500, blank=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Verificación de entrada"
+        verbose_name_plural = "Verificaciones de entradas"
+        constraints = [models.UniqueConstraint(fields=["lote", "ubicacion"], name="una_verificacion_por_lote_y_ubicacion")]
+        ordering = ["creado"]
+
+    def __str__(self):
+        return f"Entrada #{self.lote_id} verificada en {self.ubicacion}"
+
+
+class VerificacionStock(models.Model):
+    """Conteo físico de una ubicación comparado con lo que dice el sistema.
+
+    Registrarla NO cambia el stock: deja constancia de las diferencias. Un administrador decide después si
+    se ajusta el stock a lo contado o si se deja como está."""
+
+    SIN_REVISAR, AJUSTADA, SIN_AJUSTE = "", "ajustada", "sin_ajuste"
+    RESOLUCIONES = [(SIN_REVISAR, "Sin revisar"), (AJUSTADA, "Ajustada"), (SIN_AJUSTE, "Revisada sin ajustar")]
+
+    ubicacion = models.ForeignKey(Ubicacion, on_delete=models.PROTECT, related_name="verificaciones_stock")
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="verificaciones_stock")
+    # «Completa» = se contó TODO lo que había en la ubicación; solo esas cuentan para el aviso semanal.
+    completa = models.BooleanField(default=True)
+    nota = models.CharField(max_length=300, blank=True)
+    creado = models.DateTimeField(auto_now_add=True)
+    resolucion = models.CharField(max_length=10, choices=RESOLUCIONES, blank=True, default=SIN_REVISAR)
+    resuelta_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    resuelta_en = models.DateTimeField(null=True, blank=True)
+    lote_ajuste = models.ForeignKey(LoteStock, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        verbose_name = "Verificación de stock"
+        verbose_name_plural = "Verificaciones de stock"
+        ordering = ["-creado", "-id"]
+
+    def __str__(self):
+        return f"Verificación #{self.pk} · {self.ubicacion}"
+
+
+class VerificacionStockItem(models.Model):
+    verificacion = models.ForeignKey(VerificacionStock, on_delete=models.CASCADE, related_name="items")
+    producto = models.ForeignKey(Producto, on_delete=models.CASCADE, related_name="+")
+    esperado = models.IntegerField(help_text="Lo que decía el sistema al momento de verificar")
+    contado = models.IntegerField(help_text="Lo que se contó físicamente")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["verificacion", "producto"], name="un_item_por_producto_y_verificacion")]
+
+    @property
+    def diferencia(self):
+        return self.contado - self.esperado
 
 
 class MovimientoStock(models.Model):

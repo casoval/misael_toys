@@ -1,7 +1,7 @@
 from django.contrib.auth.views import LogoutView
 from django.urls import path
 
-from . import views
+from . import views, views_reportes, views_verificacion
 
 app_name = "panel"
 
@@ -11,10 +11,21 @@ urlpatterns = [
 
     path("", views.stock_lista, name="stock"),
     path("carga/", views.stock_carga, name="stock_carga"),
+    path("mas-vendidos/", views_reportes.mas_vendidos, name="mas_vendidos"),
+    path("sin-reponer/", views_reportes.sin_reponer, name="sin_reponer"),
     path("lotes/", views.lotes_lista, name="lotes"),
     path("lotes/<int:pk>/", views.lote_detalle, name="lote_detalle"),
     path("lotes/<int:pk>/pdf/", views.lote_pdf, name="lote_pdf"),
+    path("lotes/<int:pk>/verificar/", views.lote_verificar, name="lote_verificar"),
+    path("lotes/<int:pk>/reabrir/", views.lote_reabrir, name="lote_reabrir"),
     path("movimientos/", views.movimientos_lista, name="movimientos"),
+    path("verificar/", views_verificacion.verificar_stock, name="verificar_stock"),
+    path("hoja-conteo/", views_verificacion.stock_hoja_conteo, name="stock_hoja_conteo"),
+    path("verificaciones/", views_verificacion.verificaciones_lista, name="verificaciones"),
+    path("verificaciones/<int:pk>/", views_verificacion.verificacion_detalle, name="verificacion_detalle"),
+    path("verificaciones/<int:pk>/pdf/", views_verificacion.verificacion_pdf, name="verificacion_pdf"),
+    path("verificaciones/<int:pk>/ajustar/", views_verificacion.verificacion_ajustar, name="verificacion_ajustar"),
+    path("verificaciones/<int:pk>/sin-ajuste/", views_verificacion.verificacion_sin_ajuste, name="verificacion_sin_ajuste"),
     path("producto/<int:pk>/", views.stock_producto, name="stock_producto"),
     path("producto/<int:pk>/ingreso/", views.stock_ingreso, name="stock_ingreso"),
     path("producto/<int:pk>/traslado/", views.stock_traslado, name="stock_traslado"),

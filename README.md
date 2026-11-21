@@ -182,6 +182,48 @@ público no lo conoce: el cliente nunca ve el stock. Vive en la app `inventario`
     «Había/Quedó» de lo antiguo (la pantalla y el PDF de esas entradas muestran solo «Cantidad»). No cambia ninguna
     cantidad y es reversible. Para ver antes qué haría: `migrate inventario 0007` y luego
     `python manage.py recrear_lotes_antiguos --simular`.
+  - **Verificación de entradas** (pestaña «Entradas»): cada entrada nueva queda «por verificar». El **trabajador del lugar**
+    (usuario con esa ubicación asignada en *Ubicaciones del vendedor*) la abre, revisa que coincida y toca «Confirmar»,
+    con una **observación** opcional («faltaron 2 cubos»). Se verifica **por ubicación** (si la entrada tocó Casa y Local, cada
+    trabajador confirma lo suyo). Se ve el estado (Por verificar / Parcial / Verificada / Verificada con observación) en la lista,
+    el detalle y el PDF, con quién y cuándo. Filtro «Por verificar»; el menú muestra cuántas hay pendientes. El admin puede
+    reabrir una verificación hecha por error. Los conteos (modo fijar), los ajustes y las entradas anteriores a esta función no
+    piden verificación.
+  - **Verificación de stock** (pestaña «Verificar»): el encargado elige su ubicación, escribe lo que **cuenta físicamente** y el
+    sistema lo compara con lo registrado (diferencia en vivo, «conteo a ciegas», «rellenar con lo del sistema»). Puede hacerse
+    cuando se quiera; si pasan **7 días** sin una verificación *completa* de una ubicación, se avisa en Stock y en el menú
+    (`STOCK_VERIFICACION_DIAS` en settings para cambiar los días). **Registrar la verificación NO cambia el stock**: deja las
+    diferencias a la vista y un **administrador** decide en cada una si «Ajustar el stock a lo contado» (suma la diferencia al
+    stock de hoy, sin pisar ventas posteriores, y queda en el historial) o «Dejar el stock como está». Historial con filtros en
+    `/panel/verificaciones/`. Importante: asigna a cada trabajador sus ubicaciones; un usuario sin ubicaciones asignadas se
+    trata como dueño de todas.
+  - **PDFs de la verificación de stock**: (1) **Hoja de conteo** (`/panel/hoja-conteo/?ub=<id>`, botón en *Stock* y en
+    *Verificar*): el stock actual de una ubicación, agrupado por categoría, con casillas vacías «Contado» y «Observación» y
+    renglones libres para productos que aparezcan y no estén en la lista; es solo una ayuda, **no cambia el stock**. Opciones:
+    `&ciego=1` (sin las cantidades del sistema) y `&todos=1` (todo el catálogo, no solo lo que tiene stock). Cada trabajador
+    obtiene la de sus ubicaciones. (2) **PDF de cada verificación** (`/panel/verificaciones/<n>/pdf/`, botón en el detalle y en la
+    lista): quién contó, dónde y cuándo, cada producto con Sistema / Contado / Diferencia (las diferencias primero), qué decidió
+    el administrador y firmas; `?solo=diferencias` lista únicamente lo que no cuadró. Varias hojas si es larga.
+  - **Stock por lugar en las tarjetas**: al filtrar por un lugar (botón de resumen o «Hay en…»), el círculo de cada producto
+    muestra el stock **de ese lugar**, aparece la etiqueta **«Total N»** con el de todos los lugares, y ese lugar se resalta en la
+    lista de abajo. El resumen de arriba dice, por ejemplo, «62 unidades en Suc. Camacho (107 en total)». Sin filtro de lugar, el
+    círculo es el total de siempre.
+  - **Stock reordenado y más claro**: arriba, «Stock por lugar» con una tarjeta por lugar (unidades, productos con stock y sin
+    stock) y una de **«Todos los lugares»** (el total general). Esos totales son del lugar completo y **no cambian con los
+    filtros**; tocar una tarjeta filtra por ese lugar y tocar «Todos los lugares» quita el filtro. Debajo, el resumen de lo que
+    estás viendo, en dos líneas («Mostrando 3 de 5 productos · solo los que hay en Suc. Camacho» / «Esos productos suman 3
+    unidades en Suc. Camacho y 7 unidades en todos los lugares»). La tabla tiene columnas «Mi stock / Otros lugares / Total».
+    La ficha del producto muestra también el total en todos los lugares.
+  - **Pestañas de Stock** (`Stock · Más vendidos · Sin reponer`):
+    - **Más vendidos** (`/panel/mas-vendidos/`): ranking con imagen del producto más vendido al menos vendido (unidades,
+      Bs. cobrados con descuentos, n.º de ventas, última venta y **stock actual**, avisando si lo más vendido está agotado).
+      Filtros: período (7/30/90 días, año, todo, o fechas), categoría, lugar de donde salió, búsqueda; opción de mostrar los que
+      no se vendieron. El administrador ve todas las ventas; un vendedor, solo las suyas (igual que en Ventas). No cuenta
+      ventas anuladas.
+    - **Sin reponer** (`/panel/sin-reponer/`): productos **sin stock que todavía no se reponen**, con desde cuándo están
+      agotados (la última salida), la última reposición, cuánto se vendía (últimos 90 días) y **dónde sí hay** (para trasladar).
+      Orden: más tiempo agotados (por defecto), más tiempo sin reposición, los que más se vendían, nombre. Por lugar (o «mis
+      lugares»). Los que nunca tuvieron stock van aparte, al final.
 - **Más información en Stock / Vender / Cotizar**: resumen por ubicación (unidades, productos con stock, por
   cubrir; se toca para filtrar), filtro de **estado del stock** (con stock, stock bajo (queda 1 unidad), agotado, sin stock aquí
   pero hay en otra ubicación, agotado en todas, por cubrir), y en Stock una **vista «Tabla»** con una columna

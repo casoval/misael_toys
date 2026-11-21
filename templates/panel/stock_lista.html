@@ -2,35 +2,51 @@
 {% load static %}
 {% block titulo %}Stock{% endblock %}
 {% block contenido %}
+{% include "panel/_stock_tabs.html" %}
 <div class="p-titulo"><h1>Stock</h1>
   {% if user.is_staff %}<a class="p-btn" href="{% url 'panel:stock_carga' %}" title="Agregar o contar el stock de muchos productos de una sola vez">＋ Cargar stock en lote</a>{% endif %}
 </div>
 
 {% if resumen_ub %}
-<div class="p-resumen-ub" role="group" aria-label="Resumen por ubicación (toca una para filtrar)">
-  {% for r in resumen_ub %}
-  <button type="button" class="p-rub {% if not r.propia and hay_otras %}otra{% endif %}" data-r-lugar="{{ r.ubicacion.pk }}" title="Toca para ver solo los productos que hay en {{ r.ubicacion.nombre }}">
-    <span class="p-rub-n">{{ r.ubicacion.nombre }}{% if r.propia and hay_otras %} <i class="p-tag">mía</i>{% endif %}</span>
-    <b>{{ r.unidades }}</b> <span class="p-soft">unid. · {{ r.productos }} de {{ total_productos }} prod.</span>
-    {% if r.por_cubrir %}<span class="p-rub-neg" title="Hay {{ r.disponibles }} unidades en stock y {{ r.por_cubrir }} vendidas sin registrar: {{ r.disponibles }} − {{ r.por_cubrir }} = {{ r.unidades }}">⚠ {{ r.por_cubrir }} por cubrir (hay {{ r.disponibles }})</span>{% endif %}
-  </button>
-  {% endfor %}
-</div>
+<section class="p-lugares" aria-labelledby="t-lugares">
+  <h2 id="t-lugares" class="p-lugares-t">Stock por lugar</h2>
+  <p class="p-soft p-lugares-ayuda">Son los totales de cada lugar y <b>no cambian con los filtros</b>. Toca un lugar para ver solo los productos que hay en él; toca «Todos los lugares» para quitar ese filtro.</p>
+  <div class="p-resumen-ub" role="group" aria-label="Stock por lugar (toca uno para filtrar)">
+    {% for r in resumen_ub %}
+    <button type="button" class="p-rub {% if not r.propia and hay_otras %}otra{% endif %}" data-r-lugar="{{ r.ubicacion.pk }}" title="Toca para ver solo los productos que hay en {{ r.ubicacion.nombre }}">
+      <span class="p-rub-n">{{ r.ubicacion.nombre }}{% if r.propia and hay_otras %} <i class="p-tag">mío</i>{% endif %}</span>
+      <span class="p-rub-num"><b>{{ r.unidades }}</b> unidad{{ r.unidades|pluralize:"es" }}</span>
+      <span class="p-rub-sub">{{ r.productos }} producto{{ r.productos|pluralize }} con stock{% if r.agotados %} · {{ r.agotados }} sin stock{% endif %}</span>
+      {% if r.por_cubrir %}<span class="p-rub-neg" title="En este lugar hay {{ r.disponibles }} unidades y se vendieron {{ r.por_cubrir }} sin stock registrado: {{ r.disponibles }} − {{ r.por_cubrir }} = {{ r.unidades }}">⚠ incluye −{{ r.por_cubrir }} vendida{{ r.por_cubrir|pluralize }} sin stock registrado (hay {{ r.disponibles }})</span>{% endif %}
+    </button>
+    {% endfor %}
+    {% if resumen_ub|length > 1 %}
+    <button type="button" class="p-rub p-rub-total on" data-r-lugar="" title="Ver los productos de todos los lugares">
+      <span class="p-rub-n">Todos los lugares</span>
+      <span class="p-rub-num"><b>{{ total_general.unidades }}</b> unidad{{ total_general.unidades|pluralize:"es" }}</span>
+      <span class="p-rub-sub">{{ total_general.productos }} producto{{ total_general.productos|pluralize }} con stock{% if total_general.agotados %} · {{ total_general.agotados }} sin stock en ningún lugar{% endif %}</span>
+      {% if total_general.por_cubrir %}<span class="p-rub-neg">⚠ incluye −{{ total_general.por_cubrir }} vendida{{ total_general.por_cubrir|pluralize }} sin stock registrado</span>{% endif %}
+    </button>
+    {% endif %}
+  </div>
+  {% if hay_otras %}<p class="p-soft p-misub">Tu stock: <b>{% for u in mis_ubicaciones %}{{ u.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}</b>. Los demás lugares se ven en gris, solo como referencia.</p>{% endif %}
+  {% if por_cubrir %}<div class="p-msg warning">⚠ Hay <b>{{ por_cubrir }}</b> unidad{{ por_cubrir|pluralize:"es" }} vendida{{ por_cubrir|pluralize }} sin stock registrado en tus lugares (aparecen en rojo, con número negativo). Se compensan solas cuando agregues el stock, o corrígelas si el producto ya estaba físicamente.</div>{% endif %}
+  {% if mis_ubicaciones %}
+  <p class="p-soft p-hoja">🖨 <b>Hoja de conteo</b> (PDF de ayuda para contar):
+    {% for u in mis_ubicaciones %}<a class="p-btn p-btn-sec" href="{% url 'panel:stock_hoja_conteo' %}?ub={{ u.pk }}" target="_blank" rel="noopener">{{ u.nombre }}</a>
+    <a href="{% url 'panel:stock_hoja_conteo' %}?ub={{ u.pk }}&amp;ciego=1" target="_blank" rel="noopener" class="p-soft" title="Sin las cantidades del sistema, para contar a ciegas">(a ciegas)</a>{% if not forloop.last %} · {% endif %}{% endfor %}
+  </p>
+  {% endif %}
+</section>
 {% endif %}
-
-{% include "panel/_filtros.html" with unidades=True tabla=True %}
 
 {% if not ubicaciones %}
 <div class="p-msg warning">Todavía no hay lugares. Créalos en <a href="/admin/inventario/ubicacion/">Admin → Ubicaciones</a>.</div>
 {% endif %}
 
-{% if hay_otras %}
-<p class="p-soft p-misub">Tu stock: <b>{% for u in mis_ubicaciones %}{{ u.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}</b>. Las demás ubicaciones se ven en gris, solo como referencia.</p>
-{% endif %}
+<h2 class="p-lugares-t p-prods-t">Productos</h2>
+{% include "panel/_filtros.html" with unidades=True tabla=True %}
 
-{% if por_cubrir %}
-<div class="p-msg warning">⚠ Hay <b>{{ por_cubrir }}</b> unidad{{ por_cubrir|pluralize:"es" }} vendida{{ por_cubrir|pluralize }} sin stock registrado (aparecen en rojo, con número negativo). Se compensan solas cuando agregues el stock, o corrígelas si el producto ya estaba físicamente.</div>
-{% endif %}
 
 
 <div class="p-productos vista-tarjetas" data-vista-contenedor>
@@ -39,13 +55,15 @@
      data-categoria="{{ f.producto.categoria_id|default:'' }}" data-valores="{{ f.valores }}"
      data-precio="{{ f.precio|floatformat:0 }}" data-total="{{ f.total }}" data-otras="{{ f.total_otras }}" data-neg="{{ f.neg }}"{% for l in f.lugares %} data-u{{ l.ubicacion.pk }}="{{ l.cantidad }}"{% endfor %}>
     <span class="p-prod-foto">{% if f.foto %}<img src="{{ f.foto }}" alt="" loading="lazy">{% else %}<i class="p-sinfoto"></i>{% endif %}</span>
-    <b class="p-badge {% if f.total <= 0 %}cero{% endif %}">{{ f.total }}</b>
+    {# Círculo = stock de MIS lugares; al filtrar por un lugar, el JS lo cambia por el stock de ESE lugar y muestra «Total» (todos los lugares) #}
+    <b class="p-badge {% if f.total <= 0 %}cero{% endif %}" data-badge title="{% if hay_otras %}Stock en tus lugares{% else %}Stock total (todos los lugares){% endif %}">{{ f.total }}</b>
+    <span class="p-badge-total" data-badge-total hidden title="Stock total en todos los lugares">Total <b>{{ f.total|add:f.total_otras }}</b></span>
     <span class="p-prod-cuerpo">
       {% if f.producto.codigo %}<span class="p-prod-cod">{{ f.producto.codigo }}</span>{% endif %}
       <span class="p-prod-nombre">{{ f.producto.nombre }}</span>
       <span class="p-prod-precio">Bs. {{ f.producto.precio|floatformat:0 }}</span>
       <span class="p-prod-lugares">
-        {% for l in f.lugares %}{% if l.cantidad %}<span class="{% if l.cantidad < 0 %}neg{% endif %}{% if not l.propia %} otra{% endif %}">{{ l.ubicacion.nombre }} <b>{{ l.cantidad }}</b></span>{% endif %}{% endfor %}
+        {% for l in f.lugares %}{% if l.cantidad %}<span data-l="{{ l.ubicacion.pk }}" class="{% if l.cantidad < 0 %}neg{% endif %}{% if not l.propia %} otra{% endif %}">{{ l.ubicacion.nombre }} <b>{{ l.cantidad }}</b></span>{% endif %}{% endfor %}
         {% if f.total == 0 %}<span class="sin">{% if f.total_otras > 0 %}Sin stock aquí{% else %}Agotado{% endif %}</span>{% endif %}
       </span>
     </span>
@@ -63,7 +81,7 @@
         <th class="t-prod" data-orden-col="nombre">Producto</th>
         <th class="t-num" data-orden-col="precio">Precio</th>
         {% for u in ubicaciones %}<th class="t-num {% if hay_otras and u.pk not in ids_propias %}otra{% endif %}" data-orden-col="u{{ u.pk }}" data-col-u="{{ u.pk }}" title="Ordenar por {{ u.nombre }}">{{ u.nombre }}{% if hay_otras and u.pk not in ids_propias %}<small> (ref.)</small>{% endif %}</th>{% endfor %}
-        {% if hay_otras %}<th class="t-num" data-orden-col="total">Mías</th><th class="t-num otra" data-orden-col="otras">Otras</th>{% else %}<th class="t-num" data-orden-col="total">Total</th>{% endif %}
+        {% if hay_otras %}<th class="t-num" data-orden-col="total" title="Stock de tus lugares">Mi stock</th><th class="t-num otra" data-orden-col="otras" title="Stock de los demás lugares (referencia)">Otros lugares</th><th class="t-num" title="Todos los lugares juntos">Total</th>{% else %}<th class="t-num" data-orden-col="total" title="Todos los lugares juntos">Total</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -73,15 +91,15 @@
         <td class="t-prod"><a href="{% url 'panel:stock_producto' f.producto.pk %}">{% if f.producto.codigo %}<span class="p-prod-cod">{{ f.producto.codigo }}</span> {% endif %}{{ f.producto.nombre }}</a></td>
         <td class="t-num">{{ f.producto.precio|floatformat:0 }}</td>
         {% for l in f.lugares %}<td class="t-num {% if not l.propia and hay_otras %}otra{% endif %} {% if l.cantidad < 0 %}neg{% elif l.cantidad == 0 %}cero{% endif %}">{{ l.cantidad }}</td>{% endfor %}
-        {% if hay_otras %}<td class="t-num t-total {% if f.total <= 0 %}cero{% endif %}">{{ f.total }}</td><td class="t-num otra">{{ f.total_otras }}</td>{% else %}<td class="t-num t-total {% if f.total <= 0 %}cero{% endif %}">{{ f.total }}</td>{% endif %}
+        {% if hay_otras %}<td class="t-num t-total {% if f.total <= 0 %}cero{% endif %}">{{ f.total }}</td><td class="t-num otra">{{ f.total_otras }}</td><td class="t-num t-todos">{{ f.total|add:f.total_otras }}</td>{% else %}<td class="t-num t-total {% if f.total <= 0 %}cero{% endif %}">{{ f.total }}</td>{% endif %}
       </tr>
     {% endfor %}
     </tbody>
     <tfoot>
       <tr>
-        <td class="t-prod">Totales de lo que ves <small class="p-soft">(<span data-t-n></span> productos)</small></td><td></td>
+        <td class="t-prod">Totales de los productos que ves <small class="p-soft">(<span data-t-n></span> productos)</small></td><td></td>
         {% for u in ubicaciones %}<td class="t-num {% if hay_otras and u.pk not in ids_propias %}otra{% endif %}" data-t-u="{{ u.pk }}">0</td>{% endfor %}
-        {% if hay_otras %}<td class="t-num" data-t-total>0</td><td class="t-num otra" data-t-otras>0</td>{% else %}<td class="t-num" data-t-total>0</td>{% endif %}
+        {% if hay_otras %}<td class="t-num" data-t-total>0</td><td class="t-num otra" data-t-otras>0</td><td class="t-num" data-t-todos>0</td>{% else %}<td class="t-num" data-t-total>0</td>{% endif %}
       </tr>
     </tfoot>
   </table>

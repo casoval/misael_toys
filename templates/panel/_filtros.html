@@ -1,5 +1,5 @@
 {# Barra de filtros compartida (Stock, Vender, Cotizar). Se aplican al instante en el navegador. #}
-<div class="p-fbar" data-filtros data-f-unidades="{{ unidades|yesno:'1,0' }}">
+<div class="p-fbar" data-filtros data-f-unidades="{{ unidades|yesno:'1,0' }}" data-f-otras="{{ hay_otras|yesno:'1,0' }}">
   <div class="p-frow1">
     <input type="search" class="p-buscar" placeholder="Buscar por nombre o código…" data-f-q autocomplete="off">
     {% if f_categorias %}
@@ -39,19 +39,19 @@
         </fieldset>
 
         <fieldset class="p-fgrupo">
-          <legend>Disponibilidad</legend>
+          <legend>Stock</legend>
           <select data-f-lugar aria-label="Lugar">
-            <option value="">En cualquier lugar</option>
+            <option value="">Hay en cualquier lugar</option>
             {% for u in f_ubicaciones %}<option value="{{ u.pk }}">Hay en {{ u.nombre }}</option>{% endfor %}
           </select>
           <select data-f-estado aria-label="Estado del stock">
-            <option value="">Cualquier estado de stock</option>
+            <option value="">Cualquier estado</option>
             <option value="con">Con stock{% if hay_otras %} en mis ubicaciones{% endif %}</option>
-            <option value="bajo">Stock bajo (queda 1 unidad)</option>
-            <option value="agotado">Agotados{% if hay_otras %} en mis ubicaciones{% endif %}</option>
+            <option value="bajo">Queda solo 1 unidad</option>
+            <option value="agotado">Sin stock{% if hay_otras %} en mis ubicaciones{% endif %}</option>
             {% if hay_otras %}<option value="solo_otras">Sin stock aquí, pero hay en otra ubicación</option>{% endif %}
-            <option value="nada">Agotados en todas las ubicaciones</option>
-            <option value="neg">Vendidos sin stock (por cubrir)</option>
+            <option value="nada">Sin stock en ningún lugar</option>
+            <option value="neg">Vendidos sin stock registrado (por cubrir)</option>
           </select>
           <label class="p-check"><input type="checkbox" data-f-constock> Solo con stock en {% if hay_otras %}mis ubicaciones{% else %}algún lugar{% endif %}</label>
         </fieldset>
@@ -66,13 +66,13 @@
         <option value="codigo">Código</option>
         <option value="precio_asc">Precio: menor a mayor</option>
         <option value="precio_desc">Precio: mayor a menor</option>
-        <option value="stock_desc">Más stock primero</option>
-        <option value="stock_asc">Menos stock primero</option>
+        <option value="stock_desc">Stock: de más a menos</option>
+        <option value="stock_asc">Stock: de menos a más</option>
         <option value="recientes">Más recientes (últimos creados)</option>
       </select>
     </label>
 
-    <p class="p-fresumen"><span data-f-resumen></span><button type="button" class="p-flimpiar" data-f-limpiar hidden>Limpiar filtros</button></p>
+    <p class="p-fresumen"><b data-f-resumen></b> <button type="button" class="p-flimpiar" data-f-limpiar hidden>Limpiar filtros</button><br><span class="p-fresumen2" data-f-resumen2></span></p>
     <div class="p-imprimir" data-imprimir data-url="{% url 'panel:catalogo_pdf' %}" data-csrf="{{ csrf_token }}">
       <select data-i-diseno aria-label="Diseño del catálogo imprimible (hoja carta)" title="Cuántos productos por hoja carta">
         {% for clave, texto in f_disenos %}<option value="{{ clave }}" data-por="{{ clave }}"{% if clave == "9" %} selected{% endif %}>{{ texto }}</option>{% endfor %}

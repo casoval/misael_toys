@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from .models import (
-    Cotizacion, CotizacionItem, CotizacionItemPersonalizado, LoteStock, MovimientoStock, PerfilVendedor, ReglaDescuento, Stock, Ubicacion, Venta, VentaItem,
+    Cotizacion, CotizacionItem, CotizacionItemPersonalizado, LoteStock, MovimientoStock, VerificacionLote, VerificacionStock, PerfilVendedor, ReglaDescuento, Stock, Ubicacion, Venta, VentaItem,
 )
 
 
@@ -57,8 +57,8 @@ class StockAdmin(admin.ModelAdmin):
 
 @admin.register(LoteStock)
 class LoteStockAdmin(admin.ModelAdmin):
-    list_display = ("id", "creado", "usuario", "modo", "aplicados", "sin_cambio", "nota")
-    list_filter = ("modo",)
+    list_display = ("id", "creado", "usuario", "modo", "requiere_verificacion", "aplicados", "sin_cambio", "nota")
+    list_filter = ("modo", "requiere_verificacion")
     search_fields = ("nota", "usuario__username")
 
     def has_add_permission(self, request):
@@ -141,6 +141,26 @@ class CotizacionAdmin(admin.ModelAdmin):
                      "items_personalizados__nombre", "creador__username")
     inlines = [CotizacionItemInline, CotizacionItemPersonalizadoInline]
     readonly_fields = [f.name for f in Cotizacion._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(VerificacionLote)
+class VerificacionLoteAdmin(admin.ModelAdmin):
+    list_display = ("creado", "lote", "ubicacion", "usuario", "observacion")
+    list_filter = ("ubicacion",)
+    search_fields = ("observacion", "usuario__username")
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(VerificacionStock)
+class VerificacionStockAdmin(admin.ModelAdmin):
+    list_display = ("id", "creado", "ubicacion", "usuario", "completa", "resolucion", "nota")
+    list_filter = ("ubicacion", "completa", "resolucion")
+    search_fields = ("nota", "usuario__username")
 
     def has_add_permission(self, request):
         return False

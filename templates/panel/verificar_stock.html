@@ -1,0 +1,74 @@
+{% extends "panel/base_panel.html" %}
+{% load static %}
+{% block titulo %}Verificar stock · {{ ubicacion.nombre }}{% endblock %}
+{% block contenido %}
+<p>{% if otras %}<a href="{% url 'panel:verificar_stock' %}">← Elegir otra ubicación</a> · {% endif %}<a href="{% url 'panel:verificaciones' %}">Verificaciones anteriores</a></p>
+<h1>Verificar stock: {{ ubicacion.nombre }}</h1>
+{% if estado %}<p class="p-soft">{% if estado.ultima %}Última verificación completa: {{ estado.ultima|date:"d/m/Y" }} (hace {{ estado.dias }} día{{ estado.dias|pluralize }}).{% else %}Todavía no se hizo ninguna verificación completa de este lugar.{% endif %}
+  {% if estado.vencida %}<span class="p-tag pend">TOCA VERIFICAR</span>{% endif %}</p>{% endif %}
+<p class="p-soft">Escribe <b>lo que cuentas físicamente</b> de cada producto. Esto <b>no cambia el stock</b>: solo registra las diferencias para que un administrador las revise. Si todo coincide, usa «Rellenar con lo del sistema» y corrige solo lo que no cuadra.</p>
+
+<p class="p-soft">🖨 ¿Vas a contar con papel? Imprime la <b>hoja de conteo</b> (solo es una ayuda):
+  <a class="p-btn p-btn-sec" href="{% url 'panel:stock_hoja_conteo' %}?ub={{ ubicacion.pk }}" target="_blank" rel="noopener">Hoja de conteo</a>
+  <a href="{% url 'panel:stock_hoja_conteo' %}?ub={{ ubicacion.pk }}&amp;ciego=1" target="_blank" rel="noopener">sin cantidades del sistema (a ciegas)</a>
+  · <a href="{% url 'panel:stock_hoja_conteo' %}?ub={{ ubicacion.pk }}&amp;todos=1" target="_blank" rel="noopener">con todo el catálogo</a></p>
+
+{% if errores %}<div class="p-msg error"><b>No se guardó nada.</b> Corrige esto y vuelve a guardar:<ul>{% for e in errores %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+
+<form method="post" class="p-carga" data-verificar data-a-contar="{{ n_a_contar }}">{% csrf_token %}
+  <input type="hidden" name="ub" value="{{ ubicacion.pk }}">
+  <div class="p-card p-carga-barra">
+    <div class="p-modos" role="radiogroup" aria-label="Alcance de la verificación">
+      <label class="p-check"><input type="radio" name="alcance" value="toda" {% if completa %}checked{% endif %}> <span><b>Toda la ubicación</b> — cuento todo lo que hay ({{ n_a_contar }} producto{{ n_a_contar|pluralize }} con stock en el sistema)</span></label>
+      <label class="p-check"><input type="radio" name="alcance" value="parcial" {% if not completa %}checked{% endif %}> <span><b>Solo algunos productos</b> — una revisión rápida (no cuenta para el aviso semanal)</span></label>
+    </div>
+    <label class="p-carga-nota">Nota (opcional) <input type="text" name="nota" maxlength="300" value="{{ nota }}" placeholder="Ej: conteo de fin de semana"></label>
+  </div>
+
+  <div class="p-fbar">
+    <div class="p-frow1">
+      <input type="search" class="p-buscar" placeholder="Buscar por nombre o código…" data-v-q autocomplete="off">
+      <select data-v-cat aria-label="Categoría" class="p-carga-sel">
+        <option value="">Todas las categorías</option>
+        {% for c in categorias %}<option value="{{ c.pk }}">{{ c.nombre }}</option>{% endfor %}
+      </select>
+      <label class="p-check"><input type="checkbox" data-v-acontar> Solo los que tienen stock en el sistema</label>
+      <label class="p-check"><input type="checkbox" data-v-faltan> Solo los que faltan contar</label>
+      <label class="p-check"><input type="checkbox" data-v-ciego> Conteo a ciegas (ocultar lo del sistema)</label>
+      <button type="button" class="p-btn p-btn-sec" data-v-rellenar title="Pone en las casillas vacías que ves lo que dice el sistema, para corregir solo lo que no cuadra">Rellenar con lo del sistema</button>
+    </div>
+  </div>
+
+  <div class="p-tabla-wrap">
+    <table class="p-tabla p-tabla-carga">
+      <thead>
+        <tr>
+          <th class="t-prod">Producto <small data-v-visibles class="p-soft"></small></th>
+          <th class="t-num">Sistema</th>
+          <th class="t-num">Contado</th>
+          <th class="t-num">Diferencia</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for f in filas %}
+        <tr data-fila data-nombre="{{ f.producto.nombre }}" data-codigo="{{ f.producto.codigo|default:'' }}" data-categoria="{{ f.producto.categoria_id|default:'' }}" data-hay="{{ f.hay }}">
+          <td class="t-prod">
+            <span class="t-foto">{% if f.foto %}<img src="{{ f.foto }}" alt="" loading="lazy">{% else %}<i class="p-sinfoto"></i>{% endif %}</span>
+            <span class="t-txt">{% if f.producto.codigo %}<span class="p-prod-cod">{{ f.producto.codigo }}</span> {% endif %}<b>{{ f.producto.nombre }}</b></span>
+          </td>
+          <td class="t-num"><span class="p-sist {% if f.hay < 0 %}neg{% elif f.hay == 0 %}cero{% endif %}">{{ f.hay }}</span></td>
+          <td class="t-num"><input type="number" name="{{ f.campo }}" value="{{ f.valor }}" inputmode="numeric" min="0" data-celda aria-label="Contado de {{ f.producto.nombre }}"></td>
+          <td class="t-num p-difcell" data-dif></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="p-totalbar p-carga-guardar">
+    <span class="p-soft" data-v-contador aria-live="polite">Aún no contaste nada.</span>
+    <button class="p-btn p-btn-total" type="submit" data-v-guardar>Guardar verificación</button>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/panel_verificar.js' %}"></script>{% endblock %}

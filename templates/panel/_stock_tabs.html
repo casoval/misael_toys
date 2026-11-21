@@ -1,0 +1,8 @@
+{# Pestañas de la sección Stock: inventario, ranking de ventas y productos que no se reponen #}
+{% with u=request.resolver_match.url_name %}
+<nav class="p-subtabs" aria-label="Secciones de Stock">
+  <a href="{% url 'panel:stock' %}" {% if u == 'stock' %}class="on" aria-current="page"{% endif %}>📦 Stock</a>
+  <a href="{% url 'panel:mas_vendidos' %}" {% if u == 'mas_vendidos' %}class="on" aria-current="page"{% endif %}>🏆 Más vendidos</a>
+  <a href="{% url 'panel:sin_reponer' %}" {% if u == 'sin_reponer' %}class="on" aria-current="page"{% endif %}>⏳ Sin reponer</a>
+</nav>
+{% endwith %}

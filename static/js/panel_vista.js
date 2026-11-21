@@ -39,6 +39,7 @@
   const selOrden = el("[data-f-orden]");
   const selEstado = el("[data-f-estado]");
   const conUnidades = barra.dataset.fUnidades === "1";
+  const hayOtras = barra.dataset.fOtras === "1";
   let categoria = "";
 
   function numero(inp) {
@@ -93,6 +94,21 @@
     });
   }
 
+  // Tarjeta de Stock: con un lugar filtrado, el círculo muestra el stock de ESE lugar y aparece «Total» con el de
+  // todos los lugares; sin filtro de lugar, el círculo vuelve a ser el total de siempre.
+  function marcarStock(t, lugar, nombreLugar) {
+    const badge = t.querySelector("[data-badge]");
+    if (!badge) return;  // (Vender / Cotizar no tienen este círculo)
+    const total = t.querySelector("[data-badge-total]");
+    const n = lugar ? parseInt(t.dataset["u" + lugar], 10) || 0 : parseInt(t.dataset.total, 10) || 0;
+    badge.textContent = n;
+    badge.classList.toggle("cero", n <= 0);
+    if (lugar) badge.title = "Stock en " + nombreLugar; else badge.removeAttribute("title");
+    if (total) total.hidden = !lugar;
+    t.classList.toggle("por-lugar", !!lugar);
+    t.querySelectorAll("[data-l]").forEach((x) => x.classList.toggle("sel", !!lugar && x.dataset.l === lugar));
+  }
+
   function aplicarFiltros() {
     const q = norm(entradaQ.value.trim());
     const pmin = numero(entradaMin), pmax = numero(entradaMax);
@@ -111,7 +127,9 @@
     const tarjetas = document.querySelectorAll("[data-vista-contenedor] .p-prod");
     const filasTabla = document.querySelectorAll("[data-tabla-contenedor] tbody tr");
     const sumaU = {};
-    let visibles = 0, unidades = 0, sumaTotal = 0, sumaOtras = 0;
+    let visibles = 0, unidades = 0, unidadesTodos = 0, unidadesLugar = 0, sumaTotal = 0, sumaOtras = 0;
+    // Nombre del lugar filtrado («Hay en Suc. Camacho» → «Suc. Camacho»)
+    const nombreLugar = lugar ? selLugar.options[selLugar.selectedIndex].textContent.replace(/^Hay en\s+/i, "").trim() : "";
     const ESTADOS = {
       con: (t, o) => t > 0,
       bajo: (t, o) => t === 1,
@@ -141,7 +159,13 @@
     tarjetas.forEach((t) => {
       const ok = pasa(t.dataset);
       t.hidden = !ok;
-      if (ok) { visibles++; unidades += parseInt(t.dataset.total, 10) || 0; }  // neto: igual que la base y que el pie de la tabla
+      if (ok) {
+        visibles++;
+        unidades += parseInt(t.dataset.total, 10) || 0;  // neto: igual que la base y que el pie de la tabla (mis lugares)
+        unidadesTodos += (parseInt(t.dataset.total, 10) || 0) + (parseInt(t.dataset.otras, 10) || 0);  // todos los lugares
+        if (lugar) unidadesLugar += parseInt(t.dataset["u" + lugar], 10) || 0;
+      }
+      marcarStock(t, lugar, nombreLugar);
     });
     filasTabla.forEach((t) => {
       const ok = pasa(t.dataset);
@@ -156,8 +180,10 @@
     pie("[data-t-n]", filasTabla.length ? [...filasTabla].filter((r) => !r.hidden).length : 0);
     pie("[data-t-total]", sumaTotal);
     pie("[data-t-otras]", sumaOtras);
+    pie("[data-t-todos]", sumaTotal + sumaOtras);
     document.querySelectorAll("[data-t-u]").forEach((c) => { c.textContent = sumaU[c.dataset.tU] || 0; });
-    document.querySelectorAll("[data-r-lugar]").forEach((b) => b.classList.toggle("on", !!lugar && b.dataset.rLugar === lugar));
+    // La tarjeta del lugar filtrado se marca; «Todos los lugares» (data-r-lugar="") se marca cuando no hay filtro de lugar
+    document.querySelectorAll("[data-r-lugar]").forEach((b) => b.classList.toggle("on", b.dataset.rLugar === lugar));
 
     // Cuántos filtros hay activos (sin contar el texto) y resumen
     const activos = (categoria ? 1 : 0) + listaGrupos.reduce((n, g) => n + g.length, 0)
@@ -167,9 +193,20 @@
     cuenta.hidden = masActivos === 0;
     cuenta.textContent = masActivos;
     el("[data-f-limpiar]").hidden = activos === 0 && !q;
+    // Línea 1: cuántos productos se ven. Línea 2 (solo Stock): cuántas unidades, y de dónde.
     el("[data-f-resumen]").textContent =
-      visibles + " de " + tarjetas.length + " producto" + (tarjetas.length === 1 ? "" : "s") +
-      (conUnidades ? " · " + unidades + " unidades" : "");
+      "Mostrando " + visibles + " de " + tarjetas.length + " producto" + (tarjetas.length === 1 ? "" : "s") +
+      (lugar ? " · solo los que hay en " + nombreLugar : "");
+    const linea2 = el("[data-f-resumen2]");
+    if (linea2) {
+      // Habla SOLO de los productos que se ven (los totales de cada lugar están en las tarjetas de arriba y no cambian)
+      const n = (x) => x + " unidad" + (x === 1 ? "" : "es");
+      const prefijo = visibles === tarjetas.length ? "" : "Esos productos suman ";
+      linea2.textContent = !conUnidades ? "" : lugar
+        ? prefijo + n(unidadesLugar) + " en " + nombreLugar + " y " + n(unidadesTodos) + " en todos los lugares"
+        : (hayOtras ? prefijo + n(unidades) + " en tus lugares y " + n(unidadesTodos) + " en todos los lugares"
+                    : prefijo + n(unidades) + " en total");
+    }
     actualizarInfoCatalogo(visibles);
   }
 
@@ -184,7 +221,7 @@
     const info = imp.querySelector("[data-i-info]");
     const porHoja = parseInt(selDiseno.value, 10) || 9;
     const hojas = Math.ceil(n / porHoja);
-    info.textContent = n ? n + " → " + hojas + " hoja" + (hojas === 1 ? "" : "s") : "sin productos";
+    info.textContent = n ? "Saldrán " + n + " producto" + (n === 1 ? "" : "s") + " en " + hojas + " hoja" + (hojas === 1 ? "" : "s") : "No hay productos para imprimir";
   }
 
   // Resumen de los filtros activos para el encabezado del PDF (sin stock ni lugares: es para el cliente)

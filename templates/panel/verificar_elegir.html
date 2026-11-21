@@ -1,0 +1,27 @@
+{% extends "panel/base_panel.html" %}
+{% block titulo %}Verificar stock{% endblock %}
+{% block contenido %}
+<h1>Verificar stock</h1>
+<p class="p-soft">Cuenta físicamente lo que hay en un lugar y compáralo con lo que dice el sistema, para detectar errores a tiempo. Puedes hacerlo cuando quieras; se recomienda <b>una vez por semana</b>. Verificar <b>no cambia el stock</b>: solo deja constancia de las diferencias para que un administrador las revise.
+  · <a href="{% url 'panel:verificaciones' %}">Ver verificaciones anteriores</a></p>
+
+{% if sin_ubicaciones %}<div class="p-msg warning">No hay ubicaciones activas. Un administrador debe crearlas en <a href="/admin/inventario/ubicacion/">Admin → Ubicaciones</a>.</div>{% endif %}
+
+{% for e in estados %}
+<div class="p-card p-ub-estado {% if e.vencida %}p-verif{% else %}p-verif hecha{% endif %}">
+  <div>
+    <b style="font-size:1.05rem">{{ e.ubicacion.nombre }}</b><br>
+    {% if e.ultima %}
+      <span class="p-soft">Última verificación completa: {{ e.ultima|date:"d/m/Y H:i" }} (hace {{ e.dias }} día{{ e.dias|pluralize }})</span>
+    {% else %}
+      <span class="p-soft">Todavía no se hizo ninguna verificación completa.</span>
+    {% endif %}
+    {% if e.vencida %}<span class="p-tag pend">TOCA VERIFICAR</span>{% else %}<span class="p-tag ok">AL DÍA</span>{% endif %}
+  </div>
+  <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
+    <a class="p-btn p-btn-sec" href="{% url 'panel:stock_hoja_conteo' %}?ub={{ e.ubicacion.pk }}" target="_blank" rel="noopener" title="PDF con el stock actual para guiarte al contar">🖨 Hoja de conteo</a>
+    <a class="p-btn" href="{% url 'panel:verificar_stock' %}?ub={{ e.ubicacion.pk }}">Verificar {{ e.ubicacion.nombre }}</a>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

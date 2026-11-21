@@ -1,8 +1,9 @@
 {% extends "panel/base_panel.html" %}
 {% block titulo %}Entrada #{{ lote.pk }}{% endblock %}
 {% block contenido %}
-<p><a href="{% url 'panel:lotes' %}">← Todos los lotes</a></p>
-<div class="p-titulo"><h1>Entrada #{{ lote.pk }} <span class="p-tag {% if lote.modo == 'fijar' %}warn{% endif %}">{{ lote.get_modo_display|upper }}</span></h1>
+<p><a href="{% url 'panel:lotes' %}">← Todas las entradas</a></p>
+<div class="p-titulo"><h1>Entrada #{{ lote.pk }} <span class="p-tag {% if lote.modo == 'fijar' %}warn{% endif %}">{{ lote.get_modo_display|upper }}</span>
+    <span class="p-tag {% if estado == 'verificada' %}ok{% elif estado == 'con_observacion' %}obs{% elif estado == 'por_verificar' or estado == 'parcial' %}pend{% else %}gris{% endif %}">{{ estado_txt|upper }}</span></h1>
   <a class="p-btn" href="{% url 'panel:lote_pdf' lote.pk %}" target="_blank" rel="noopener">🖨 Imprimir PDF</a></div>
 <p class="p-soft">{{ lote.creado|date:"d/m/Y H:i" }} · hecho por <b>{{ lote.usuario.username|default:"—" }}</b>{% if lote.nota %} · Nota: {{ lote.nota }}{% endif %}</p>
 
@@ -12,6 +13,41 @@
   <div><span class="p-soft">{% if lote.modo == 'fijar' %}Diferencia neta{% else %}Unidades sumadas{% endif %}</span><b>{{ unidades|stringformat:"+d" }}</b></div>
 </div>
 {% if lote.sin_cambio %}<p class="p-soft">{{ lote.sin_cambio }} cantidad{{ lote.sin_cambio|pluralize:",es" }} ya {{ lote.sin_cambio|pluralize:"era,eran" }} igual{{ lote.sin_cambio|pluralize:",es" }} a lo registrado, por eso no generaron movimiento.</p>{% endif %}
+
+{# ---- Verificación de la entrada ---- #}
+{% if lote.requiere_verificacion %}
+<div class="p-card p-verif {% if estado == 'verificada' %}hecha{% elif estado == 'con_observacion' %}obs{% endif %}">
+  <h2>Verificación de la entrada</h2>
+  {% for r in por_ubicacion %}
+    <div class="p-linea">
+      <b>{{ r.nombre }}</b>
+      {% if r.verificacion %}
+        <span class="p-tag {% if r.verificacion.observacion %}obs{% else %}ok{% endif %}">{% if r.verificacion.observacion %}CON OBSERVACIÓN{% else %}VERIFICADA{% endif %}</span>
+        <span class="p-soft">por <b>{{ r.verificacion.usuario.username|default:"—" }}</b> el {{ r.verificacion.creado|date:"d/m/Y H:i" }}{% if r.verificacion.usuario and r.verificacion.usuario == lote.usuario %} · <em>(la misma persona que la registró)</em>{% endif %}</span>
+        {% if r.verificacion.observacion %}<span style="flex-basis:100%">📝 {{ r.verificacion.observacion }}</span>{% endif %}
+      {% else %}
+        <span class="p-tag pend">POR VERIFICAR</span>
+      {% endif %}
+    </div>
+  {% endfor %}
+
+  {% if puede_verificar %}
+    <form method="post" action="{% url 'panel:lote_verificar' lote.pk %}" style="margin-top:.6rem">{% csrf_token %}
+      <p class="p-soft" style="margin:.2rem 0">Revisa que lo que llegó coincida con la tabla de abajo{% if ubicaciones_a_verificar %} (verificarás: <b>{{ ubicaciones_a_verificar|join:", " }}</b>){% endif %}.</p>
+      <label>Observación (opcional) — si algo no coincide, anótalo
+        <textarea name="observacion" maxlength="500" placeholder="Ej: faltaron 2 cubos / llegó una caja dañada / todo conforme"></textarea></label>
+      <button class="p-btn" type="submit">✔ Confirmar: revisé esta entrada</button>
+    </form>
+  {% elif estado == 'por_verificar' or estado == 'parcial' %}
+    <p class="p-soft" style="margin:.5rem 0 0">Esta entrada debe confirmarla el trabajador de la ubicación indicada.</p>
+  {% endif %}
+  {% if user.is_staff and hay_verificaciones %}
+    <form method="post" action="{% url 'panel:lote_reabrir' lote.pk %}" style="margin-top:.5rem" onsubmit="return confirm('¿Quitar la verificación? La entrada volverá a «por verificar».')">{% csrf_token %}
+      <button class="p-btn p-btn-sec" type="submit">↩ Reabrir verificación</button>
+    </form>
+  {% endif %}
+</div>
+{% endif %}
 
 {% if por_ubicacion|length > 1 %}
 <div class="p-card"><h2>Por ubicación</h2>

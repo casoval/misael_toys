@@ -1,0 +1,17 @@
+{# Una fila del ranking de más vendidos: puesto, imagen, nombre, barra, cifras y stock actual #}
+<a class="p-rank-fila {% if f.agotado and ranking %}agotado{% endif %}" href="{% url 'panel:stock_producto' f.producto.pk %}">
+  <span class="p-rank-n">{% if ranking %}{% if f.puesto == 1 %}🥇{% elif f.puesto == 2 %}🥈{% elif f.puesto == 3 %}🥉{% else %}#{{ f.puesto }}{% endif %}{% else %}—{% endif %}</span>
+  <span class="p-rank-foto">{% if f.foto %}<img src="{{ f.foto }}" alt="" loading="lazy">{% else %}<i class="p-sinfoto"></i>{% endif %}</span>
+  <span class="p-rank-cuerpo">
+    <span class="p-rank-nom">{% if f.producto.codigo %}<span class="p-prod-cod">{{ f.producto.codigo }}</span> {% endif %}<b>{{ f.producto.nombre }}</b>{% if f.producto.categoria %} <small class="p-soft">· {{ f.producto.categoria }}</small>{% endif %}</span>
+    {% if ranking %}<span class="p-rank-barra" aria-hidden="true"><i style="width:{{ f.barra }}%"></i></span>
+    <span class="p-soft p-rank-meta">{{ f.ventas }} venta{{ f.ventas|pluralize }} · última: {{ f.ultima|date:"d/m/Y" }}</span>{% endif %}
+    <span class="p-rank-stock">
+      {% if f.stock.total <= 0 %}<span class="p-tag pend">{% if f.stock.total_otras > 0 and hay_otras %}SIN STOCK AQUÍ{% else %}SIN STOCK{% endif %}</span>
+      {% else %}Stock{% if hay_otras %} en tus lugares{% endif %}: <b>{{ f.stock.total }}</b>{% endif %}
+      {% if hay_otras and f.stock.total_otras > 0 %}<span class="p-soft">· otros lugares: {{ f.stock.total_otras }}</span>{% endif %}
+      {% if f.stock.texto_lugares %}<span class="p-soft p-rank-lugares">{{ f.stock.texto_lugares }}</span>{% endif %}
+    </span>
+  </span>
+  <span class="p-rank-cifras">{% if ranking %}<b>{{ f.unidades }}</b> <small>unid.</small><small>Bs. {{ f.monto|floatformat:0 }}</small>{% else %}<small>0 vendidas</small>{% endif %}</span>
+</a>

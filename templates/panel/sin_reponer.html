@@ -1,0 +1,60 @@
+{% extends "panel/base_panel.html" %}
+{% block titulo %}Sin reponer{% endblock %}
+{% block contenido %}
+{% include "panel/_stock_tabs.html" %}
+<div class="p-titulo"><h1>Sin reponer</h1>
+  <span class="p-soft">{% if nombre_ambito %}Sin stock en {{ nombre_ambito }}{% elif hay_otras %}Sin stock en tus lugares{% else %}Sin stock en ningún lugar{% endif %}</span></div>
+<p class="p-soft">Productos que <b>ya no hay</b> y <b>todavía no se reponen</b>. Los que llevan <b>más tiempo agotados</b> van primero. Así sabes qué conseguir antes, y si lo que falta aquí sobra en otro lugar (se puede <i>trasladar</i>).</p>
+
+<form class="p-filtros" method="get">
+  <select name="lugar" aria-label="Lugar"><option value="">{% if hay_otras %}Mis lugares{% else %}Todos los lugares{% endif %}</option>
+    {% for u in ubicaciones %}<option value="{{ u.pk }}" {% if lugar == u.pk|stringformat:"s" %}selected{% endif %}>Solo {{ u.nombre }}</option>{% endfor %}</select>
+  <label>Ordenar
+    <select name="orden">
+      <option value="agotado" {% if orden == 'agotado' %}selected{% endif %}>Más tiempo agotados</option>
+      <option value="reposicion" {% if orden == 'reposicion' %}selected{% endif %}>Más tiempo sin reposición (última reposición más antigua)</option>
+      <option value="demanda" {% if orden == 'demanda' %}selected{% endif %}>Los que más se vendían</option>
+      <option value="nombre" {% if orden == 'nombre' %}selected{% endif %}>Nombre (A-Z)</option>
+    </select></label>
+  <select name="categoria" aria-label="Categoría"><option value="">Todas las categorías</option>
+    {% for c in categorias %}<option value="{{ c.pk }}" {% if f.categoria == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}</select>
+  <input type="search" name="q" value="{{ f.q }}" placeholder="Buscar por nombre o código…" autocomplete="off">
+  <label class="p-check"><input type="checkbox" name="solo_demanda" value="1" {% if f.solo_demanda %}checked{% endif %}> Solo los que se vendían ({{ dias_demanda }} días)</label>
+  <input type="hidden" name="nunca" value="0">
+  <label class="p-check"><input type="checkbox" name="nunca" value="1" {% if f.nunca == "1" %}checked{% endif %}> Incluir los que nunca tuvieron stock</label>
+  <button class="p-btn p-btn-sec" type="submit">Aplicar</button>
+  <a class="p-btn p-btn-sec" href="{% url 'panel:sin_reponer' %}">Limpiar</a>
+</form>
+
+<div class="p-kpis">
+  <div><span class="p-soft">Sin stock</span><b>{{ kpi.agotados }}</b></div>
+  <div><span class="p-soft">Se vendían ({{ dias_demanda }} días)</span><b>{{ kpi.con_demanda }}</b></div>
+  <div><span class="p-soft">Agotados hace más de 30 días</span><b>{{ kpi.mas_de_30 }}</b></div>
+  <div><span class="p-soft">Nunca tuvieron stock</span><b>{{ kpi.nunca }}</b></div>
+  <div><span class="p-soft">Hay en otro lugar</span><b>{{ kpi.hay_en_otros }}</b></div>
+</div>
+{% if filas|length != kpi.agotados %}<p class="p-soft">Mostrando {{ filas|length }} de {{ kpi.agotados }} productos sin stock (según los filtros).</p>{% endif %}
+
+<div class="p-rank">
+{% for f in filas %}
+<a class="p-rank-fila agotado" href="{% url 'panel:stock_producto' f.producto.pk %}">
+  <span class="p-rank-foto">{% if f.foto %}<img src="{{ f.foto }}" alt="" loading="lazy">{% else %}<i class="p-sinfoto"></i>{% endif %}</span>
+  <span class="p-rank-cuerpo">
+    <span class="p-rank-nom">{% if f.producto.codigo %}<span class="p-prod-cod">{{ f.producto.codigo }}</span> {% endif %}<b>{{ f.producto.nombre }}</b>{% if f.producto.categoria %} <small class="p-soft">· {{ f.producto.categoria }}</small>{% endif %}</span>
+    <span class="p-rank-stock">
+      {% if f.debe %}<span class="p-tag pend">DEBE {{ f.debe }}</span> <span class="p-soft">vendida{{ f.debe|pluralize }} sin stock registrado</span>{% else %}<span class="p-tag pend">SIN STOCK</span>{% endif %}
+      {% if f.demanda %}<span class="p-tag obs">SE VENDÍA: {{ f.demanda }} en {{ dias_demanda }} días</span>{% endif %}
+    </span>
+    <span class="p-soft p-rank-meta">
+      {% if f.nunca %}Nunca tuvo stock {% if nombre_ambito %}en {{ nombre_ambito }}{% else %}aquí{% endif %}
+      {% else %}{% if f.salio %}<b>Sin stock desde el {{ f.salio|date:"d/m/Y" }}</b> ({% if f.dias_salio == 0 %}hoy{% else %}hace {{ f.dias_salio }} día{{ f.dias_salio|pluralize }}{% endif %}) · {% endif %}Última reposición: {{ f.repuesto|date:"d/m/Y" }} ({% if f.dias_repuesto == 0 %}hoy{% else %}hace {{ f.dias_repuesto }} día{{ f.dias_repuesto|pluralize }}{% endif %}){% endif %}
+    </span>
+    {% if f.en_otros %}<span class="p-rank-otros">➜ Sí hay en otro lugar: {% for nombre, cant in f.en_otros %}<b>{{ nombre }} {{ cant }}</b>{% if not forloop.last %} · {% endif %}{% endfor %}</span>{% endif %}
+  </span>
+  <span class="p-rank-cifras">{% if f.nunca %}<b class="nunca">Nunca</b><small>tuvo stock</small>{% elif f.salio %}<b>{{ f.dias_salio }}</b> <small>día{{ f.dias_salio|pluralize }}</small><small>agotado</small>{% else %}<b>{{ f.dias_repuesto }}</b> <small>día{{ f.dias_repuesto|pluralize }}</small><small>sin reponer</small>{% endif %}</span>
+</a>
+{% empty %}
+  <p class="p-soft">{% if kpi.agotados %}No hay productos con esos filtros. <a href="{% url 'panel:sin_reponer' %}">Quitar los filtros</a>{% else %}🎉 No hay productos sin stock: todo está repuesto.{% endif %}</p>
+{% endfor %}
+</div>
+{% endblock %}

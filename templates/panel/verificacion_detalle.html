@@ -1,0 +1,54 @@
+{% extends "panel/base_panel.html" %}
+{% block titulo %}Verificación #{{ v.pk }}{% endblock %}
+{% block contenido %}
+<p><a href="{% url 'panel:verificaciones' %}">← Todas las verificaciones</a></p>
+<div class="p-titulo"><h1>Verificación #{{ v.pk }} · {{ v.ubicacion.nombre }}
+  <span class="p-tag {% if v.estado == 'ok' or v.estado == 'ajustada' %}ok{% elif v.estado == 'por_revisar' %}pend{% else %}gris{% endif %}">{{ v.estado_txt|upper }}</span>
+  {% if not v.completa %}<span class="p-tag gris">PARCIAL</span>{% endif %}</h1>
+  <span style="display:flex;gap:.5rem;flex-wrap:wrap">
+    <a class="p-btn" href="{% url 'panel:verificacion_pdf' v.pk %}" target="_blank" rel="noopener">🖨 Imprimir PDF</a>
+    {% if v.n_dif %}<a class="p-btn p-btn-sec" href="{% url 'panel:verificacion_pdf' v.pk %}?solo=diferencias" target="_blank" rel="noopener" title="Solo los productos con diferencia">🖨 Solo diferencias</a>{% endif %}
+  </span></div>
+<p class="p-soft">{{ v.creado|date:"d/m/Y H:i" }} · contó <b>{{ v.usuario.username|default:"—" }}</b>{% if v.nota %} · Nota: {{ v.nota }}{% endif %}</p>
+
+<div class="p-kpis">
+  <div><span class="p-soft">Productos contados</span><b>{{ v.n_items }}</b></div>
+  <div><span class="p-soft">Coinciden</span><b>{{ n_ok }}</b></div>
+  <div><span class="p-soft">Con diferencia</span><b>{{ v.n_dif }}</b></div>
+  <div><span class="p-soft">Sobran / Faltan</span><b>+{{ sobran }} / −{{ faltan }}</b></div>
+</div>
+
+{% if v.resolucion %}
+<div class="p-msg">{% if v.resolucion == 'ajustada' %}El stock se <b>ajustó a lo contado</b>{% if v.lote_ajuste %} (<a href="{% url 'panel:lote_detalle' v.lote_ajuste.pk %}">entrada #{{ v.lote_ajuste.pk }}</a>){% endif %}{% else %}Revisada: <b>se dejó el stock como estaba</b>{% endif %}
+  por {{ v.resuelta_por.username|default:"—" }} el {{ v.resuelta_en|date:"d/m/Y H:i" }}.</div>
+{% elif v.n_dif %}
+<div class="p-msg warning">Hay diferencias entre lo contado y lo que decía el sistema. {% if puede_resolver %}Decide qué hacer:{% else %}Un administrador debe revisarlas.{% endif %}</div>
+{% endif %}
+
+{% if puede_resolver %}
+<div class="p-card" style="display:flex;gap:.6rem;flex-wrap:wrap">
+  <form method="post" action="{% url 'panel:verificacion_ajustar' v.pk %}" onsubmit="return confirm('Se ajustará el stock de {{ v.n_dif }} producto(s) a lo contado. ¿Continuar?')">{% csrf_token %}
+    <button class="p-btn" type="submit">Ajustar el stock a lo contado</button></form>
+  <form method="post" action="{% url 'panel:verificacion_sin_ajuste' v.pk %}" onsubmit="return confirm('Se marcará como revisada y el stock NO cambiará. ¿Continuar?')">{% csrf_token %}
+    <button class="p-btn p-btn-sec" type="submit">Dejar el stock como está</button></form>
+  <span class="p-soft" style="align-self:center">Al ajustar se suma la <b>diferencia</b> al stock de hoy (no se pisan ventas posteriores) y queda en el historial.</span>
+</div>
+{% endif %}
+
+<p class="p-soft"><a href="?ver={% if solo_dif %}todo{% else %}diferencias{% endif %}">{% if solo_dif %}Ver todos los productos contados{% else %}Ver solo los que tienen diferencia{% endif %}</a></p>
+<div class="p-tabla-wrap">
+<table class="p-tabla p-tabla-lote">
+  <thead><tr><th>Producto</th><th class="t-num">Sistema</th><th class="t-num">Contado</th><th class="t-num">Diferencia</th></tr></thead>
+  <tbody>
+  {% for i in items %}
+    <tr {% if i.diferencia %}class="p-fila-dif"{% endif %}>
+      <td>{% if i.producto.codigo %}<span class="p-prod-cod">{{ i.producto.codigo }}</span> {% endif %}<a href="{% url 'panel:stock_producto' i.producto_id %}"><b>{{ i.producto.nombre }}</b></a></td>
+      <td class="t-num">{{ i.esperado }}</td>
+      <td class="t-num"><b>{{ i.contado }}</b></td>
+      <td class="t-num">{% if i.diferencia > 0 %}<span class="p-dif mas">+{{ i.diferencia }} (sobra)</span>{% elif i.diferencia < 0 %}<span class="p-dif menos">{{ i.diferencia }} (falta)</span>{% else %}✓{% endif %}</td>
+    </tr>
+  {% empty %}<tr><td colspan="4" class="p-soft">{% if solo_dif %}Ningún producto tuvo diferencia.{% else %}No hay productos contados.{% endif %}</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}
