@@ -1,0 +1,86 @@
+{% extends "panel/base_panel.html" %}
+{% load static %}
+{% block titulo %}Trasladar varios productos{% endblock %}
+{% block contenido %}
+<p><a href="{% url 'panel:stock' %}">← Volver al stock</a></p>
+<h1>Trasladar varios productos</h1>
+<p class="p-soft"><a href="{% url 'panel:lotes' %}">Ver entradas y traslados anteriores</a></p>
+<p class="p-soft">Elige de dónde salen los productos, a dónde van y escribe cuántas unidades de cada uno. Se guarda <b>una sola vez</b> como <b>un traslado</b> (con su número y su PDF): el encargado del lugar que <b>envía</b> confirma lo que salió y el del lugar que <b>recibe</b> confirma lo que llegó. Si te equivocas, abre el traslado y <b>anúlalo</b>.</p>
+
+{% if errores %}<div class="p-msg error"><b>No se guardó nada.</b> Corrige esto y vuelve a guardar:<ul>{% for e in errores %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+{% if ubicaciones|length < 2 %}<div class="p-msg warning">Necesitas al menos dos ubicaciones activas. Créalas en <a href="/admin/inventario/ubicacion/">Admin → Ubicaciones</a>.</div>{% endif %}
+
+<form method="get" class="p-card p-carga-barra" data-origen-form>
+  <label>1. ¿De dónde salen? (se listan solo los productos que ahí tienen stock)
+    <select name="origen" data-origen-sel>
+      <option value="">— Elige el lugar de origen —</option>
+      {% for u in ubicaciones %}<option value="{{ u.pk }}" {% if origen and origen.pk == u.pk %}selected{% endif %}>{{ u.nombre }}</option>{% endfor %}
+    </select></label>
+  <button class="p-btn p-btn-sec" type="submit">Ver productos</button>
+</form>
+
+{% if origen %}
+<form method="post" class="p-carga" data-traslado data-origen="{{ origen.nombre }}">{% csrf_token %}
+  <input type="hidden" name="origen" value="{{ origen.pk }}">
+  <div class="p-card p-carga-barra">
+    <label>2. ¿A dónde van?
+      <select name="destino" data-destino-sel required>
+        <option value="">— Elige el lugar de destino —</option>
+        {% for u in ubicaciones %}{% if u.pk != origen.pk %}<option value="{{ u.pk }}" {% if destino and destino.pk == u.pk %}selected{% endif %}>{{ u.nombre }}</option>{% endif %}{% endfor %}
+      </select></label>
+    <label class="p-carga-nota">Nota (opcional) <input type="text" name="nota" maxlength="200" value="{{ nota }}" placeholder="Ej: para la feria del sábado"></label>
+  </div>
+
+  {% if filas %}
+  <div class="p-fbar">
+    <div class="p-frow1">
+      <input type="search" class="p-buscar" placeholder="Buscar por nombre o código…" data-t-q autocomplete="off">
+      <select data-t-cat aria-label="Categoría" class="p-carga-sel">
+        <option value="">Todas las categorías</option>
+        {% for c in categorias %}<option value="{{ c.pk }}">{{ c.nombre }}</option>{% endfor %}
+      </select>
+      <label class="p-check"><input type="checkbox" data-t-escritos> Solo los que estoy trasladando</label>
+    </div>
+  </div>
+
+  <div class="p-tabla-wrap">
+    <table class="p-tabla p-tabla-carga">
+      <thead>
+        <tr>
+          <th class="t-prod">Producto <small data-t-visibles class="p-soft"></small></th>
+          <th class="t-num">Hay en {{ origen.nombre }}</th>
+          <th class="t-num">Cantidad a trasladar</th>
+          <th class="t-num" data-t-dest-th>En destino</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for f in filas %}
+        <tr data-fila data-nombre="{{ f.producto.nombre }}" data-codigo="{{ f.producto.codigo|default:'' }}" data-categoria="{{ f.producto.categoria_id|default:'' }}" data-destinos="{{ f.en_destinos }}">
+          <td class="t-prod">
+            <span class="t-foto">{% if f.foto %}<img src="{{ f.foto }}" alt="" loading="lazy">{% else %}<i class="p-sinfoto"></i>{% endif %}</span>
+            <span class="t-txt">{% if f.producto.codigo %}<span class="p-prod-cod">{{ f.producto.codigo }}</span> {% endif %}<b>{{ f.producto.nombre }}</b></span>
+          </td>
+          <td class="t-num"><b>{{ f.hay }}</b></td>
+          <td class="t-num">
+            <input type="number" name="{{ f.campo }}" value="{{ f.valor }}" inputmode="numeric" min="1" max="{{ f.hay }}" data-celda data-hay="{{ f.hay }}" aria-label="Unidades de {{ f.producto.nombre }} a trasladar">
+            <button type="button" class="p-todo" data-todo title="Trasladar todo lo que hay ({{ f.hay }})">todo</button>
+            <small class="p-prev" data-prev hidden></small>
+          </td>
+          <td class="t-num"><small class="p-hay" data-en-destino>—</small></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="p-totalbar p-carga-guardar">
+    <span class="p-soft" data-t-contador aria-live="polite">Aún no escribiste nada.</span>
+    <button class="p-btn p-btn-total" type="submit" data-t-guardar>Guardar traslado</button>
+  </div>
+  {% else %}
+  <div class="p-msg warning">No hay productos con stock en <b>{{ origen.nombre }}</b>: no hay nada que trasladar desde ahí.</div>
+  {% endif %}
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/panel_traslado.js' %}"></script>{% endblock %}

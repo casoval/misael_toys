@@ -21,6 +21,7 @@
 </div>
 
 {% if user.is_staff %}
+<p class="p-soft" style="margin:.2rem 0 .6rem">📦 Todo lo que hagas aquí (<b>agregar</b>, <b>trasladar</b> o <b>corregir</b>) queda registrado como una <b>entrada</b> (lote) con su número: el encargado del lugar la ve en <a href="{% url 'panel:lotes' %}">Entradas</a>, la <b>verifica</b> y se puede <b>imprimir</b>. Si te equivocas, abre la entrada y <b>anúlala</b>.</p>
 <div class="p-grid3">
   <form class="p-card" method="post" action="{% url 'panel:stock_ingreso' producto.pk %}">{% csrf_token %}
     <h2>Agregar stock</h2>
@@ -32,7 +33,7 @@
   </form>
   <form class="p-card" method="post" action="{% url 'panel:stock_traslado' producto.pk %}">{% csrf_token %}
     <h2>Trasladar</h2>
-    <p class="p-soft">Mueve unidades de un lugar a otro.</p>
+    <p class="p-soft">Mueve unidades de un lugar a otro. Lo confirman el lugar que envía y el que recibe. Para varios productos a la vez, usa «Trasladar varios».</p>
     <label>Desde <select name="origen" required>{% for l in lugares %}<option value="{{ l.ubicacion.pk }}">{{ l.ubicacion.nombre }} ({{ l.cantidad }})</option>{% endfor %}</select></label>
     <label>Hacia <select name="destino" required>{% for u in ubicaciones %}<option value="{{ u.pk }}">{{ u.nombre }}</option>{% endfor %}</select></label>
     <label>Cantidad <input type="number" name="cantidad" min="1" inputmode="numeric" required></label>
@@ -40,7 +41,7 @@
   </form>
   <form class="p-card" method="post" action="{% url 'panel:stock_ajuste' producto.pk %}">{% csrf_token %}
     <h2>Corregir cantidad</h2>
-    <p class="p-soft">Si al contar no coincide (rotura, pérdida…). Escribe lo que hay realmente.</p>
+    <p class="p-soft">Si al contar no coincide (rotura, pérdida…). Escribe lo que hay realmente; queda como entrada para verificar.</p>
     <label>Lugar <select name="ubicacion" required>{% for l in lugares %}<option value="{{ l.ubicacion.pk }}">{{ l.ubicacion.nombre }} (ahora {{ l.cantidad }})</option>{% endfor %}</select></label>
     <label>Cantidad real <input type="number" name="cantidad" min="0" inputmode="numeric" required></label>
     <label>Motivo <input type="text" name="nota" maxlength="250"></label>
@@ -67,7 +68,7 @@
     <b class="{% if m.cantidad > 0 %}pos{% else %}neg{% endif %}">{{ m.cantidad|stringformat:"+d" }}</b>
     <span>{{ m.get_tipo_display }}</span><span>{{ m.ubicacion }}</span>
     {% if m.despues is not None %}<span class="p-soft">({{ m.antes }} → {{ m.despues }})</span>{% endif %}
-    <span class="p-soft">{{ m.usuario.username|default:"—" }}{% if m.nota %} · {{ m.nota }}{% endif %}{% if m.lote_id and user.is_staff %} · <a href="{% url 'panel:lote_detalle' m.lote_id %}">Entrada #{{ m.lote_id }}</a>{% endif %}</span></div>
+    <span class="p-soft">{{ m.usuario.username|default:"—" }}{% if m.nota %} · {{ m.nota }}{% endif %}{% if m.lote_id and user.is_staff %} · <a href="{% url 'panel:lote_detalle' m.lote_id %}">Entrada #{{ m.lote_id }}</a>{% endif %}{% if m.anula_lote_id and user.is_staff %} · <a href="{% url 'panel:lote_detalle' m.anula_lote_id %}">Anula la entrada #{{ m.anula_lote_id }}</a>{% endif %}</span></div>
   {% empty %}<p class="p-soft">Sin movimientos todavía.</p>{% endfor %}
 </div>
 {% endblock %}

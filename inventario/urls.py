@@ -11,6 +11,7 @@ urlpatterns = [
 
     path("", views.stock_lista, name="stock"),
     path("carga/", views.stock_carga, name="stock_carga"),
+    path("trasladar/", views.stock_traslado_varios, name="stock_traslado_varios"),
     path("mas-vendidos/", views_reportes.mas_vendidos, name="mas_vendidos"),
     path("sin-reponer/", views_reportes.sin_reponer, name="sin_reponer"),
     path("lotes/", views.lotes_lista, name="lotes"),
@@ -18,6 +19,7 @@ urlpatterns = [
     path("lotes/<int:pk>/pdf/", views.lote_pdf, name="lote_pdf"),
     path("lotes/<int:pk>/verificar/", views.lote_verificar, name="lote_verificar"),
     path("lotes/<int:pk>/reabrir/", views.lote_reabrir, name="lote_reabrir"),
+    path("lotes/<int:pk>/anular/", views.lote_anular, name="lote_anular"),
     path("movimientos/", views.movimientos_lista, name="movimientos"),
     path("verificar/", views_verificacion.verificar_stock, name="verificar_stock"),
     path("hoja-conteo/", views_verificacion.stock_hoja_conteo, name="stock_hoja_conteo"),

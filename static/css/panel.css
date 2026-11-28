@@ -486,6 +486,10 @@ kbd { background: #f0ece2; border: 1px solid #d8d1bf; border-radius: .25rem; pad
 .p-dif.menos { color: #c0392b; font-weight: 800; }
 .p-fila-dif { background: #fff4e0 !important; }
 .p-ciego .p-sist, .p-ciego [data-dif] { visibility: hidden; }
+.p-tabla-carga th.t-obs, .p-tabla-carga td.t-obs { min-width: 11rem; text-align: left; }
+.p-tabla-carga td.t-obs input { width: 100%; margin: 0; padding: .3rem .45rem; font-size: .85rem; }
+.p-tabla-carga tr.p-obs-sin-conteo td { background: #fdecea; }
+.p-obs-txt { display: block; font-size: .82rem; color: #6a5a1e; }
 .p-sist.neg { color: #c0392b; font-weight: 700; }
 .p-sist.cero { color: #8a8579; }
 .p-ub-estado { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; }
@@ -563,3 +567,7 @@ kbd { background: #f0ece2; border: 1px solid #d8d1bf; border-radius: .25rem; pad
   vertical-align: middle; margin-right: .45rem; }
 .p-mini img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .p-pendientes { margin-top: 1.2rem; padding-top: .4rem; border-top: 2px solid var(--clay); }
+
+/* Traslado de varios productos: botón «todo» junto a la cantidad */
+.p-todo { margin-left: .3rem; padding: .15rem .45rem; font-size: .75rem; border: 1px solid var(--teal); background: #fff; color: var(--teal-dark); border-radius: 6px; cursor: pointer; }
+.p-todo:hover { background: #eaf6f4; }

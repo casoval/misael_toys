@@ -4,7 +4,8 @@
 {% block contenido %}
 {% include "panel/_stock_tabs.html" %}
 <div class="p-titulo"><h1>Stock</h1>
-  {% if user.is_staff %}<a class="p-btn" href="{% url 'panel:stock_carga' %}" title="Agregar o contar el stock de muchos productos de una sola vez">＋ Cargar stock en lote</a>{% endif %}
+  {% if user.is_staff %}<span><a class="p-btn" href="{% url 'panel:stock_carga' %}" title="Agregar o contar el stock de muchos productos de una sola vez">＋ Cargar stock en lote</a>
+    <a class="p-btn p-btn-sec" href="{% url 'panel:stock_traslado_varios' %}" title="Mover varios productos de un lugar a otro de una sola vez">⇄ Trasladar varios</a></span>{% endif %}
 </div>
 
 {% if resumen_ub %}

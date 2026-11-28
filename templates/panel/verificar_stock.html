@@ -6,7 +6,7 @@
 <h1>Verificar stock: {{ ubicacion.nombre }}</h1>
 {% if estado %}<p class="p-soft">{% if estado.ultima %}Última verificación completa: {{ estado.ultima|date:"d/m/Y" }} (hace {{ estado.dias }} día{{ estado.dias|pluralize }}).{% else %}Todavía no se hizo ninguna verificación completa de este lugar.{% endif %}
   {% if estado.vencida %}<span class="p-tag pend">TOCA VERIFICAR</span>{% endif %}</p>{% endif %}
-<p class="p-soft">Escribe <b>lo que cuentas físicamente</b> de cada producto. Esto <b>no cambia el stock</b>: solo registra las diferencias para que un administrador las revise. Si todo coincide, usa «Rellenar con lo del sistema» y corrige solo lo que no cuadra.</p>
+<p class="p-soft">Escribe <b>lo que cuentas físicamente</b> de cada producto. Esto <b>no cambia el stock</b>: solo registra las diferencias para que un administrador las revise. Si todo coincide, usa «Rellenar con lo del sistema» y corrige solo lo que no cuadra. En <b>Observación</b> puedes anotar información de cada producto (ej. «2 rotos», «caja dañada», «estaba en otro estante»); se guarda con la verificación y la ve el administrador.</p>
 
 <p class="p-soft">🖨 ¿Vas a contar con papel? Imprime la <b>hoja de conteo</b> (solo es una ayuda):
   <a class="p-btn p-btn-sec" href="{% url 'panel:stock_hoja_conteo' %}?ub={{ ubicacion.pk }}" target="_blank" rel="noopener">Hoja de conteo</a>
@@ -47,6 +47,7 @@
           <th class="t-num">Sistema</th>
           <th class="t-num">Contado</th>
           <th class="t-num">Diferencia</th>
+          <th class="t-obs">Observación <small class="p-soft">(opcional)</small></th>
         </tr>
       </thead>
       <tbody>
@@ -59,6 +60,7 @@
           <td class="t-num"><span class="p-sist {% if f.hay < 0 %}neg{% elif f.hay == 0 %}cero{% endif %}">{{ f.hay }}</span></td>
           <td class="t-num"><input type="number" name="{{ f.campo }}" value="{{ f.valor }}" inputmode="numeric" min="0" data-celda aria-label="Contado de {{ f.producto.nombre }}"></td>
           <td class="t-num p-difcell" data-dif></td>
+          <td class="t-obs"><input type="text" name="{{ f.campo_obs }}" value="{{ f.obs }}" maxlength="300" data-obs placeholder="Ej: 2 rotos" autocomplete="off" aria-label="Observación de {{ f.producto.nombre }}"></td>
         </tr>
       {% endfor %}
       </tbody>

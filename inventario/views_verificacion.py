@@ -45,11 +45,18 @@ def verificar_stock(request):
     por_id = {p.pk: p for p in productos}
     hay = dict(Stock.objects.filter(ubicacion=ubicacion).values_list("producto_id", "cantidad"))
     escritos, errores, conteos = {}, [], {}
+    obs_escritas, observaciones = {}, {}   # observación de cada producto (opcional)
     completa = request.POST.get("alcance", "toda") != "parcial"
     nota = request.POST.get("nota", "").strip()[:300]
 
     if request.method == "POST":
         for clave, valor in request.POST.items():
+            if clave.startswith("o_") and clave[2:].isdigit() and valor.strip():
+                producto = por_id.get(int(clave[2:]))
+                if producto is not None:
+                    obs_escritas[clave] = valor.strip()[:300]
+                    observaciones[producto] = valor.strip()[:300]
+                continue
             if not clave.startswith("v_") or not valor.strip():
                 continue
             producto = por_id.get(int(clave[2:])) if clave[2:].isdigit() else None
@@ -63,6 +70,10 @@ def verificar_stock(request):
             conteos[producto] = n
         if not conteos and not errores:
             errores.append("No escribiste ninguna cantidad contada.")
+        for producto in observaciones:
+            if producto not in conteos and f"v_{producto.pk}" not in escritos:   # sin conteo (y no por ser inválido)
+                errores.append(f"{producto.codigo or producto.nombre}: escribiste una observación pero no la cantidad "
+                               "contada. Escribe también cuánto contaste.")
         if completa and not errores:
             faltan = [por_id[pid] for pid in ver.productos_con_stock(ubicacion) - {p.pk for p in conteos} if pid in por_id]
             if faltan:
@@ -72,7 +83,7 @@ def verificar_stock(request):
                     f"que hay en {ubicacion.nombre} por contar ({muestra}). Cuéntalos, o elige «Solo algunos productos».")
         if not errores:
             try:
-                v = ver.registrar_verificacion_stock(ubicacion, request.user, conteos, completa, nota)
+                v = ver.registrar_verificacion_stock(ubicacion, request.user, conteos, completa, nota, observaciones)
                 n_dif = sum(1 for i in v.items.all() if i.diferencia)
                 messages.success(request, f"Verificación #{v.pk} guardada: " + (
                     "todo coincide con el sistema." if not n_dif else
@@ -82,7 +93,8 @@ def verificar_stock(request):
                 errores.append(str(e))
 
     filas = [{"producto": p, "foto": foto_panel(p), "hay": hay.get(p.pk, 0), "campo": f"v_{p.pk}",
-              "valor": escritos.get(f"v_{p.pk}", "")} for p in productos]
+              "valor": escritos.get(f"v_{p.pk}", ""), "campo_obs": f"o_{p.pk}",
+              "obs": obs_escritas.get(f"o_{p.pk}", "")} for p in productos]
     return render(request, "panel/verificar_stock.html", {
         "ubicacion": ubicacion, "filas": filas, "errores": errores, "completa": completa, "nota": nota,
         "estado": next((e for e in estados if e["ubicacion"].pk == ubicacion.pk), None),
@@ -155,6 +167,7 @@ def verificacion_detalle(request, pk):
     return render(request, "panel/verificacion_detalle.html", {
         "v": v, "items": [i for i in items if i.diferencia] if solo_dif else items, "solo_dif": solo_dif,
         "n_ok": sum(1 for i in items if not i.diferencia),
+        "n_obs": sum(1 for i in items if i.observacion),
         "sobran": sum(i.diferencia for i in items if i.diferencia > 0),
         "faltan": -sum(i.diferencia for i in items if i.diferencia < 0),
         "puede_resolver": request.user.is_staff and not v.resolucion and v.n_dif > 0,

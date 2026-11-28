@@ -182,6 +182,24 @@ público no lo conoce: el cliente nunca ve el stock. Vive en la app `inventario`
     «Había/Quedó» de lo antiguo (la pantalla y el PDF de esas entradas muestran solo «Cantidad»). No cambia ninguna
     cantidad y es reversible. Para ver antes qué haría: `migrate inventario 0007` y luego
     `python manage.py recrear_lotes_antiguos --simular`.
+  - **Todo cambio manual de stock es una entrada (lote)**: desde la ficha de un producto, **«Agregar stock»**, **«Trasladar»** y
+    **«Corregir cantidad»** dejan cada uno su propia entrada, con número, «Había → Cambio → Quedó», PDF y verificación, igual que
+    la carga en lote. Los tipos (filtro en *Entradas*): **Sumar** (mercadería que entra), **Traslado** (de un lugar a otro) y
+    **Fijar** (conteo o corrección de cantidad). Quién la verifica: en un ingreso o una corrección, el trabajador de ese lugar; en un **traslado, los dos lugares**: el que **envía** confirma lo que salió y el que **recibe** confirma lo que llegó (cada uno con su observación), y el traslado queda «verificado» solo cuando ambos confirmaron. Un conteo hecho con «Cargar stock en lote → Fijar» sigue sin pedir verificación. El menú avisa cuántas entradas esperan verificación.
+  - **Trasladar varios productos a la vez** (Stock → «⇄ Trasladar varios», `/panel/trasladar/`, solo admin): se elige el lugar de
+    origen (la lista muestra solo los productos que ahí tienen stock, con búsqueda, filtro por categoría y botón «todo»), el destino
+    y las cantidades; la pantalla muestra cómo quedará el stock en los dos lugares. Se guarda **una sola entrada de tipo traslado**
+    con todos los productos (un solo número y un solo PDF), **todo o nada**: si falta stock de alguno no se mueve nada y el mensaje
+    lista todos los que faltan. Se puede anular completo, como cualquier entrada. El traslado de un solo producto desde su ficha
+    sigue disponible (es el mismo servicio, `servicios.trasladar_varios`, con un solo ítem).
+  - **Anular una entrada hecha por error** (solo admin, botón «Anular y devolver el stock» al final del detalle de la entrada, como
+    con las ventas): se deshacen todos sus movimientos, la entrada queda marcada **ANULADA** (con quién, cuándo y el motivo) y no se
+    borra nada. La reversa queda en *Movimientos* como «Entrada anulada» («Anula la entrada #N»), y la entrada original conserva
+    intacto lo que había movido. Una entrada anulada ya no pide verificación y su PDF lleva la marca «ANULADA». Igual que con las
+    ventas, **nunca se bloquea por falta de stock**: si lo que entró ya se vendió o se movió, el stock queda en negativo (= por cubrir)
+    y la pantalla lo **avisa antes de confirmar**. Si la entrada era el ajuste de una verificación de stock, esa verificación vuelve a
+    «por revisar». Una anulación no se puede deshacer: si fue un error, se registra la entrada de nuevo. Modelo: `LoteStock.anulado…` y
+    `MovimientoStock.anula_lote` (hace falta `python manage.py migrate`; la migración `0010` solo agrega columnas con valores por defecto).
   - **Verificación de entradas** (pestaña «Entradas»): cada entrada nueva queda «por verificar». El **trabajador del lugar**
     (usuario con esa ubicación asignada en *Ubicaciones del vendedor*) la abre, revisa que coincida y toca «Confirmar»,
     con una **observación** opcional («faltaron 2 cubos»). Se verifica **por ubicación** (si la entrada tocó Casa y Local, cada
@@ -197,6 +215,11 @@ público no lo conoce: el cliente nunca ve el stock. Vive en la app `inventario`
     stock de hoy, sin pisar ventas posteriores, y queda en el historial) o «Dejar el stock como está». Historial con filtros en
     `/panel/verificaciones/`. Importante: asigna a cada trabajador sus ubicaciones; un usuario sin ubicaciones asignadas se
     trata como dueño de todas.
+  - **Observación por producto al verificar el stock**: junto a cada producto hay un espacio «Observación» (opcional, hasta 300
+    caracteres) para anotar información del conteo («2 rotos», «caja dañada», «estaba en otro estante»). Se guarda con la verificación y
+    se ve en su detalle (con un contador «Con observación») y en su PDF (la columna aparece solo si hay alguna observación). Una
+    observación exige la cantidad contada de ese producto (si no, no se guarda nada y se avisa cuál falta). `Enter` en la observación
+    no envía el formulario. Modelo: `VerificacionStockItem.observacion`.
   - **PDFs de la verificación de stock**: (1) **Hoja de conteo** (`/panel/hoja-conteo/?ub=<id>`, botón en *Stock* y en
     *Verificar*): el stock actual de una ubicación, agrupado por categoría, con casillas vacías «Contado» y «Observación» y
     renglones libres para productos que aparezcan y no estén en la lista; es solo una ayuda, **no cambia el stock**. Opciones:

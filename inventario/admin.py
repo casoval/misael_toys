@@ -57,8 +57,8 @@ class StockAdmin(admin.ModelAdmin):
 
 @admin.register(LoteStock)
 class LoteStockAdmin(admin.ModelAdmin):
-    list_display = ("id", "creado", "usuario", "modo", "requiere_verificacion", "aplicados", "sin_cambio", "nota")
-    list_filter = ("modo", "requiere_verificacion")
+    list_display = ("id", "creado", "usuario", "modo", "requiere_verificacion", "anulado", "aplicados", "sin_cambio", "nota")
+    list_filter = ("modo", "requiere_verificacion", "anulado")
     search_fields = ("nota", "usuario__username")
 
     def has_add_permission(self, request):

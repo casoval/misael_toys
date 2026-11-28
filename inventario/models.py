@@ -90,16 +90,23 @@ class LoteStock(models.Model):
 
     SUMAR = "sumar"
     FIJAR = "fijar"
-    MODOS = [(SUMAR, "Sumar"), (FIJAR, "Fijar (conteo)")]
+    TRASLADO = "traslado"
+    MODOS = [(SUMAR, "Sumar"), (FIJAR, "Fijar (conteo / corrección)"), (TRASLADO, "Traslado")]
 
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="lotes_stock")
-    modo = models.CharField(max_length=6, choices=MODOS, default=SUMAR)
+    modo = models.CharField(max_length=10, choices=MODOS, default=SUMAR)
     nota = models.CharField(max_length=200, blank=True)
     aplicados = models.PositiveIntegerField(default=0, help_text="Cantidades que cambiaron el stock")
     sin_cambio = models.PositiveIntegerField(default=0, help_text="Cantidades que ya eran iguales (modo fijar)")
     # Las entradas nuevas (mercadería que llega) las confirma el trabajador del lugar. No lo piden los conteos
     # (modo fijar), los ajustes por verificación ni las entradas antiguas recreadas.
     requiere_verificacion = models.BooleanField(default=True)
+    # Una entrada hecha por equivocación se ANULA (como una venta): el stock vuelve a lo que era y la entrada
+    # queda en el historial marcada como anulada. Nunca se borra.
+    anulado = models.BooleanField(default=False)
+    anulado_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    anulado_en = models.DateTimeField(null=True, blank=True)
+    motivo_anulacion = models.CharField(max_length=250, blank=True)
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -165,6 +172,9 @@ class VerificacionStockItem(models.Model):
     producto = models.ForeignKey(Producto, on_delete=models.CASCADE, related_name="+")
     esperado = models.IntegerField(help_text="Lo que decía el sistema al momento de verificar")
     contado = models.IntegerField(help_text="Lo que se contó físicamente")
+    observacion = models.CharField(
+        max_length=300, blank=True, default="",
+        help_text="Información del conteo de este producto (ej: «2 rotos», «caja dañada»)")
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["verificacion", "producto"], name="un_item_por_producto_y_verificacion")]
@@ -184,6 +194,7 @@ class MovimientoStock(models.Model):
     ANULACION = "anulacion"
     TRASLADO = "traslado"
     AJUSTE = "ajuste"
+    ANULACION_LOTE = "anulacion_lote"
     TIPOS = [
         (INICIAL, "Cantidad inicial"),
         (INGRESO, "Ingreso"),
@@ -191,16 +202,20 @@ class MovimientoStock(models.Model):
         (ANULACION, "Venta anulada"),
         (TRASLADO, "Traslado"),
         (AJUSTE, "Ajuste"),
+        (ANULACION_LOTE, "Entrada anulada"),
     ]
 
     producto = models.ForeignKey(Producto, on_delete=models.CASCADE, related_name="movimientos")
     ubicacion = models.ForeignKey(Ubicacion, on_delete=models.PROTECT, related_name="movimientos")
     cantidad = models.IntegerField()
-    tipo = models.CharField(max_length=12, choices=TIPOS)
+    tipo = models.CharField(max_length=16, choices=TIPOS)
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     nota = models.CharField(max_length=250, blank=True)
     venta = models.ForeignKey("Venta", null=True, blank=True, on_delete=models.SET_NULL, related_name="movimientos")
     lote = models.ForeignKey(LoteStock, null=True, blank=True, on_delete=models.SET_NULL, related_name="movimientos")
+    # Los movimientos que DESHACEN una entrada anulada apuntan aquí (no a `lote`), así la entrada original
+    # conserva intacto lo que movió y las tablas de la entrada no se mezclan con su reversa.
+    anula_lote = models.ForeignKey(LoteStock, null=True, blank=True, on_delete=models.SET_NULL, related_name="movimientos_de_anulacion")
     # Lo que había y lo que quedó en esa ubicación (nulos en movimientos anteriores a este cambio).
     antes = models.IntegerField(null=True, blank=True)
     despues = models.IntegerField(null=True, blank=True)

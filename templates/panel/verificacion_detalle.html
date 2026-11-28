@@ -16,6 +16,7 @@
   <div><span class="p-soft">Coinciden</span><b>{{ n_ok }}</b></div>
   <div><span class="p-soft">Con diferencia</span><b>{{ v.n_dif }}</b></div>
   <div><span class="p-soft">Sobran / Faltan</span><b>+{{ sobran }} / −{{ faltan }}</b></div>
+  {% if n_obs %}<div><span class="p-soft">Con observación</span><b>{{ n_obs }}</b></div>{% endif %}
 </div>
 
 {% if v.resolucion %}
@@ -38,7 +39,7 @@
 <p class="p-soft"><a href="?ver={% if solo_dif %}todo{% else %}diferencias{% endif %}">{% if solo_dif %}Ver todos los productos contados{% else %}Ver solo los que tienen diferencia{% endif %}</a></p>
 <div class="p-tabla-wrap">
 <table class="p-tabla p-tabla-lote">
-  <thead><tr><th>Producto</th><th class="t-num">Sistema</th><th class="t-num">Contado</th><th class="t-num">Diferencia</th></tr></thead>
+  <thead><tr><th>Producto</th><th class="t-num">Sistema</th><th class="t-num">Contado</th><th class="t-num">Diferencia</th><th>Observación</th></tr></thead>
   <tbody>
   {% for i in items %}
     <tr {% if i.diferencia %}class="p-fila-dif"{% endif %}>
@@ -46,8 +47,9 @@
       <td class="t-num">{{ i.esperado }}</td>
       <td class="t-num"><b>{{ i.contado }}</b></td>
       <td class="t-num">{% if i.diferencia > 0 %}<span class="p-dif mas">+{{ i.diferencia }} (sobra)</span>{% elif i.diferencia < 0 %}<span class="p-dif menos">{{ i.diferencia }} (falta)</span>{% else %}✓{% endif %}</td>
+      <td>{% if i.observacion %}📝 {{ i.observacion }}{% else %}<span class="p-soft">—</span>{% endif %}</td>
     </tr>
-  {% empty %}<tr><td colspan="4" class="p-soft">{% if solo_dif %}Ningún producto tuvo diferencia.{% else %}No hay productos contados.{% endif %}</td></tr>{% endfor %}
+  {% empty %}<tr><td colspan="5" class="p-soft">{% if solo_dif %}Ningún producto tuvo diferencia.{% else %}No hay productos contados.{% endif %}</td></tr>{% endfor %}
   </tbody>
 </table>
 </div>

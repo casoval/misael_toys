@@ -315,7 +315,7 @@ def lotes_lista(request):
         if texto.lstrip("#").isdigit():
             cond |= Q(pk=int(texto.lstrip("#")))
         qs = qs.filter(cond)
-    if modo in (LoteStock.SUMAR, LoteStock.FIJAR):
+    if modo in dict(LoteStock.MODOS):
         qs = qs.filter(modo=modo)
     else:
         modo = ""
@@ -329,23 +329,28 @@ def lotes_lista(request):
     if estado == "por_verificar":
         qs = qs.filter(pk__in=pendientes)
     elif estado == "verificadas":
-        qs = qs.filter(requiere_verificacion=True).exclude(pk__in=ver.entradas_por_verificar(None))
+        qs = qs.filter(requiere_verificacion=True, anulado=False).exclude(pk__in=ver.entradas_por_verificar(None))
     elif estado == "con_observacion":
         qs = qs.filter(pk__in=VerificacionLote.objects.exclude(observacion="").values("lote_id"))
+    elif estado == "anuladas":
+        qs = qs.filter(anulado=True)
     else:
         estado = ""
     lotes = list(qs.select_related("usuario").annotate(
         n_productos=Count("movimientos__producto", distinct=True), neto=Sum("movimientos__cantidad"),
+        movidas=Sum("movimientos__cantidad", filter=Q(movimientos__cantidad__gt=0)),
     )[:200])
 
     ids = [l.pk for l in lotes]
     ubicaciones_de, verifs_de = {}, {}
+    # Quién debe confirmar: todas las ubicaciones de la entrada (en un traslado, el que envía y el que recibe).
     for lote_id, ubicacion_id in MovimientoStock.objects.filter(lote_id__in=ids).values_list("lote_id", "ubicacion_id").distinct():
         ubicaciones_de.setdefault(lote_id, set()).add(ubicacion_id)
     for v in VerificacionLote.objects.filter(lote_id__in=ids).select_related("usuario", "ubicacion"):
         verifs_de.setdefault(v.lote_id, []).append(v)
     for l in lotes:
-        l.estado = ver.estado_entrada(l.requiere_verificacion, ubicaciones_de.get(l.pk, set()), verifs_de.get(l.pk, []))
+        l.estado = ver.estado_entrada(l.requiere_verificacion, ubicaciones_de.get(l.pk, set()), verifs_de.get(l.pk, []),
+                                      l.anulado)
         l.estado_txt = ver.ETIQUETAS_ENTRADA[l.estado]
         l.pendiente_mio = l.pk in pendientes
     return render(request, "panel/lotes_lista.html", {
@@ -374,20 +379,30 @@ def lote_detalle(request, pk):
         r["unidades"] += m.cantidad
         r["productos"] += 1
     verifs = {v.ubicacion_id: v for v in lote.verificaciones.select_related("usuario")}
+    ids_verificables = ver.ids_ubicaciones_a_verificar(lote)   # en un traslado: el que envía y el que recibe
     ids_lote = set(por_ubicacion)
-    por_hacer = ver.ubicaciones_que_puede_verificar(request.user, ids_lote) - set(verifs) if lote.requiere_verificacion else set()
+    activa = lote.requiere_verificacion and not lote.anulado
+    por_hacer = ver.ubicaciones_que_puede_verificar(request.user, ids_verificables) - set(verifs) if activa else set()
     for r in por_ubicacion.values():
         r["verificacion"] = verifs.get(r["ubicacion"].pk)
-    estado = ver.estado_entrada(lote.requiere_verificacion, ids_lote, list(verifs.values()))
+        r["rol"] = ("ENVÍA" if r["unidades"] < 0 else "RECIBE") if lote.modo == LoteStock.TRASLADO else ""
+    estado = ver.estado_entrada(lote.requiere_verificacion, ids_verificables, list(verifs.values()), lote.anulado)
+    es_traslado = lote.modo == LoteStock.TRASLADO
+    efecto = servicios.efecto_de_anular(lote) if (request.user.is_staff and not lote.anulado) else []
     return render(request, "panel/lote_detalle.html", {
         "lote": lote, "movs": movs, "por_ubicacion": list(por_ubicacion.values()),
-        "unidades": sum(m.cantidad for m in movs),
+        "es_traslado": es_traslado,
+        # en un traslado la suma neta siempre es 0: lo que interesa es cuántas unidades se movieron
+        "unidades": sum(m.cantidad for m in movs if m.cantidad > 0) if es_traslado else sum(m.cantidad for m in movs),
         "n_productos": len({m.producto_id for m in movs}),
         "con_saldos": any(m.antes is not None for m in movs),  # las entradas antiguas recreadas no los tienen
         "estado": estado, "estado_txt": ver.ETIQUETAS_ENTRADA[estado],
         "puede_verificar": bool(por_hacer), "ubicaciones_a_verificar": sorted(
             (por_ubicacion[i]["nombre"] for i in por_hacer if i in por_ubicacion)),
         "hay_verificaciones": bool(verifs),
+        "puede_anular": request.user.is_staff and not lote.anulado,
+        "quedarian_negativos": [e for e in efecto if e["negativo"]],
+        "anulacion": lote.movimientos_de_anulacion.exists() if lote.anulado else False,
     })
 
 
@@ -410,9 +425,29 @@ def lote_verificar(request, pk):
 def lote_reabrir(request, pk):
     """Por si alguien confirmó por error: la entrada vuelve a «por verificar»."""
     lote = get_object_or_404(LoteStock, pk=pk)
+    if lote.anulado:
+        messages.error(request, "Esta entrada está anulada: no se puede reabrir su verificación.")
+        return redirect("panel:lote_detalle", pk=lote.pk)
     n = ver.reabrir_entrada(lote)
     messages.success(request, "La entrada volvió a «por verificar»." if n else "Esa entrada no tenía verificaciones.")
     return redirect("panel:lote_detalle", pk=lote.pk)
+
+
+@solo_admin
+@require_POST
+def lote_anular(request, pk):
+    """Anula una entrada hecha por equivocación (igual que anular una venta): el stock vuelve a lo que era."""
+    lote = get_object_or_404(LoteStock, pk=pk)
+    try:
+        lote = servicios.anular_lote(lote, request.user, request.POST.get("motivo", ""))
+        messages.success(request, f"Entrada #{lote.pk} anulada: el stock volvió a lo que era antes.")
+        if lote.negativos:
+            nombres = ", ".join(sorted({f"{m.producto.nombre} en {m.ubicacion.nombre}" for m in lote.negativos}))
+            messages.warning(request, "Ojo: parte de lo que entró ya se había vendido o movido, así que estos quedaron "
+                                      f"en negativo (= unidades por cubrir): {nombres}. Corrige la cantidad si ya estaban en físico.")
+    except ErrorNegocio as e:
+        messages.error(request, str(e))
+    return redirect("panel:lote_detalle", pk=pk)
 
 
 @login_required
@@ -483,6 +518,72 @@ def stock_ingreso(request, pk):
 
 
 @solo_admin
+def stock_traslado_varios(request):
+    """Traslada VARIOS productos de un lugar a otro en una sola operación (una sola entrada, tipo «traslado»).
+    Se elige el origen (la lista muestra solo lo que ahí tiene stock), el destino y las cantidades."""
+    ubicaciones = list(Ubicacion.objects.filter(activa=True))
+    por_ubic = {u.pk: u for u in ubicaciones}
+    datos = request.POST if request.method == "POST" else request.GET
+    origen = por_ubic.get(_entero(datos.get("origen")) or 0)
+    destino = por_ubic.get(_entero(datos.get("destino")) or 0)
+    nota = datos.get("nota", "").strip()[:200] if request.method == "POST" else ""
+    errores, escritos, items = [], {}, []
+
+    filas, productos = [], []
+    if origen is not None:
+        stocks = (Stock.objects.filter(ubicacion=origen, cantidad__gt=0)
+                  .select_related("producto__categoria").prefetch_related("producto__imagenes", "producto__stocks")
+                  .order_by(Lower("producto__nombre")))
+        productos = [(st.producto, st.cantidad) for st in stocks]
+
+    if request.method == "POST":
+        if origen is None:
+            errores.append("Elige de qué lugar salen los productos.")
+        if destino is None:
+            errores.append("Elige a qué lugar van.")
+        elif origen is not None and destino == origen:
+            errores.append("El origen y el destino son el mismo lugar.")
+        hay_de = {p.pk: (p, hay) for p, hay in productos}
+        for clave, valor in request.POST.items():
+            if not clave.startswith("t_") or not valor.strip():
+                continue
+            if not clave[2:].isdigit() or int(clave[2:]) not in hay_de:
+                continue
+            producto, hay = hay_de[int(clave[2:])]
+            escritos[clave] = valor.strip()
+            n = _entero(valor)
+            if n is None or n <= 0:
+                errores.append(f"{producto.codigo or producto.nombre}: «{valor.strip()}» no es una cantidad válida (mayor que 0).")
+            elif n > hay:
+                errores.append(f"{producto.codigo or producto.nombre}: en {origen.nombre} solo hay {hay} y quieres trasladar {n}.")
+            else:
+                items.append((producto, n))
+        if not escritos and not errores:
+            errores.append("No escribiste ninguna cantidad para trasladar.")
+        if not errores:
+            try:
+                lote = servicios.trasladar_varios(items, origen, destino, request.user, nota)
+                unidades = sum(n for _, n in items)
+                messages.success(request, (
+                    f"Traslado #{lote.pk} guardado: {unidades} unidad{'es' if unidades != 1 else ''} de {len(items)} "
+                    f"producto{'s' if len(items) != 1 else ''} de {origen.nombre} a {destino.nombre}. Lo confirman "
+                    f"{origen.nombre} (lo que salió) y {destino.nombre} (lo que llegó): revisa abajo."))
+                return redirect("panel:lote_detalle", pk=lote.pk)
+            except ErrorNegocio as e:
+                errores.append(str(e))
+
+    for p, hay in productos:
+        otros = {s.ubicacion_id: s.cantidad for s in p.stocks.all() if s.ubicacion_id in por_ubic}
+        filas.append({"producto": p, "foto": foto_panel(p), "hay": hay, "campo": f"t_{p.pk}",
+                      "valor": escritos.get(f"t_{p.pk}", ""),
+                      "en_destinos": json.dumps({str(pk): otros.get(pk, 0) for pk in por_ubic})})
+    return render(request, "panel/stock_traslado_varios.html", {
+        "ubicaciones": ubicaciones, "origen": origen, "destino": destino, "nota": nota, "errores": errores,
+        "filas": filas, "categorias": Categoria.objects.filter(productos__isnull=False).distinct().order_by("orden", "nombre"),
+    })
+
+
+@solo_admin
 @require_POST
 def stock_traslado(request, pk):
     producto = get_object_or_404(Producto, pk=pk)
@@ -491,8 +592,11 @@ def stock_traslado(request, pk):
     try:
         if o is None or d is None or cant is None:
             raise ErrorNegocio("Elige origen, destino y una cantidad válida.")
-        servicios.trasladar(producto, o, d, cant, request.user, request.POST.get("nota", "").strip())
-        messages.success(request, f"Se trasladaron {cant} unidades de {o.nombre} a {d.nombre}.")
+        # Cada traslado queda como una «entrada» (tipo traslado): lo confirman el lugar que envía y el que recibe.
+        lote = servicios.trasladar(producto, o, d, cant, request.user, request.POST.get("nota", "").strip())
+        messages.success(request, f"Se trasladaron {cant} unidades de {o.nombre} a {d.nombre}. Entrada #{lote.pk}: "
+                                  f"el encargado de {d.nombre} puede verificarla aquí.")
+        return redirect("panel:lote_detalle", pk=lote.pk)
     except ErrorNegocio as e:
         messages.error(request, str(e))
     return redirect("panel:stock_producto", pk=pk)
@@ -506,8 +610,11 @@ def stock_ajuste(request, pk):
     try:
         if ub is None or cant is None:
             raise ErrorNegocio("Elige el lugar y escribe la cantidad real que hay.")
-        servicios.ajustar(producto, ub, cant, request.user, request.POST.get("nota", "").strip())
-        messages.success(request, f"Stock de {ub.nombre} corregido a {cant}.")
+        # Cada corrección queda como una «entrada» (tipo fijar): se ve «Había → Quedó» y el encargado la confirma.
+        lote = servicios.corregir_stock(producto, ub, cant, request.user, request.POST.get("nota", "").strip())
+        messages.success(request, f"Stock de {ub.nombre} corregido a {cant}. Entrada #{lote.pk}: "
+                                  "el encargado puede verificarla aquí.")
+        return redirect("panel:lote_detalle", pk=lote.pk)
     except ErrorNegocio as e:
         messages.error(request, str(e))
     return redirect("panel:stock_producto", pk=pk)

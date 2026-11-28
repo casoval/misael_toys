@@ -1,26 +1,46 @@
 {% extends "panel/base_panel.html" %}
-{% block titulo %}Entrada #{{ lote.pk }}{% endblock %}
+{% block titulo %}Entrada #{{ lote.pk }}
+{% if puede_anular %}
+<form class="p-card" method="post" action="{% url 'panel:lote_anular' lote.pk %}"
+      onsubmit="return confirm('¿Anular {% if es_traslado %}este traslado{% else %}esta entrada{% endif %}? El stock volverá a lo que era antes de ella. Queda en el historial y no se puede deshacer.');">{% csrf_token %}
+  <h2>¿Te equivocaste? Anular {% if es_traslado %}el traslado{% else %}la entrada{% endif %}</h2>
+  <p class="p-soft">Se deshacen todos sus movimientos (queda en el historial como «Entrada anulada»; no se borra nada), igual que al anular una venta.</p>
+  {% if quedarian_negativos %}
+  <p class="p-soft" style="color:#b36b00">⚠ Parte de lo que entró ya se vendió o se movió: si anulas, estos quedarían en negativo (= unidades por cubrir):
+    {% for e in quedarian_negativos %}<b>{{ e.producto.nombre }}</b> en {{ e.ubicacion.nombre }} ({{ e.actual }} → {{ e.quedaria }}){% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+  {% endif %}
+  <label>Motivo <input type="text" name="motivo" maxlength="250" placeholder="Ej: me equivoqué de producto / escribí 100 en vez de 10"></label>
+  <button class="p-btn p-btn-peligro" type="submit">Anular y devolver el stock</button>
+</form>
+{% endif %}
+{% endblock %}
 {% block contenido %}
 <p><a href="{% url 'panel:lotes' %}">← Todas las entradas</a></p>
-<div class="p-titulo"><h1>Entrada #{{ lote.pk }} <span class="p-tag {% if lote.modo == 'fijar' %}warn{% endif %}">{{ lote.get_modo_display|upper }}</span>
-    <span class="p-tag {% if estado == 'verificada' %}ok{% elif estado == 'con_observacion' %}obs{% elif estado == 'por_verificar' or estado == 'parcial' %}pend{% else %}gris{% endif %}">{{ estado_txt|upper }}</span></h1>
+<div class="p-titulo"><h1>{% if es_traslado %}Traslado{% else %}Entrada{% endif %} #{{ lote.pk }} <span class="p-tag {% if lote.modo == 'fijar' %}warn{% endif %}">{{ lote.get_modo_display|upper }}</span>
+    <span class="p-tag {% if estado == 'verificada' %}ok{% elif estado == 'con_observacion' %}obs{% elif estado == 'por_verificar' or estado == 'parcial' or estado == 'anulada' %}pend{% else %}gris{% endif %}">{{ estado_txt|upper }}</span></h1>
   <a class="p-btn" href="{% url 'panel:lote_pdf' lote.pk %}" target="_blank" rel="noopener">🖨 Imprimir PDF</a></div>
 <p class="p-soft">{{ lote.creado|date:"d/m/Y H:i" }} · hecho por <b>{{ lote.usuario.username|default:"—" }}</b>{% if lote.nota %} · Nota: {{ lote.nota }}{% endif %}</p>
+<p class="p-soft">{% if es_traslado %}Se <b>movieron unidades de un lugar a otro</b>. El encargado del lugar que <b>envía</b> confirma que salieron y el del lugar que <b>recibe</b> confirma que llegaron.{% elif lote.modo == 'fijar' %}Se <b>fijó la cantidad exacta</b> (conteo o corrección): mira «Había → Quedó» en la tabla.{% else %}Es mercadería que <b>entró</b>: se sumó al stock del lugar.{% endif %}</p>
+
+{% if lote.anulado %}
+<div class="p-msg error"><b>ESTA ENTRADA FUE ANULADA</b> por {{ lote.anulado_por.username|default:"—" }} el {{ lote.anulado_en|date:"d/m/Y H:i" }}{% if lote.motivo_anulacion %} — {{ lote.motivo_anulacion }}{% endif %}.
+  El stock volvió a lo que era antes de ella. La tabla de abajo muestra lo que había movido; la reversa está en <a href="{% url 'panel:movimientos' %}?tipo=anulacion_lote&amp;q=entrada+%23{{ lote.pk }}">Movimientos</a>.</div>
+{% endif %}
 
 <div class="p-kpis">
   <div><span class="p-soft">Productos</span><b>{{ n_productos }}</b></div>
   <div><span class="p-soft">Cantidades guardadas</span><b>{{ lote.aplicados }}</b></div>
-  <div><span class="p-soft">{% if lote.modo == 'fijar' %}Diferencia neta{% else %}Unidades sumadas{% endif %}</span><b>{{ unidades|stringformat:"+d" }}</b></div>
+  <div><span class="p-soft">{% if lote.modo == 'fijar' %}Diferencia neta{% elif es_traslado %}Unidades trasladadas{% else %}Unidades sumadas{% endif %}</span><b>{% if es_traslado %}{{ unidades }}{% else %}{{ unidades|stringformat:"+d" }}{% endif %}</b></div>
 </div>
 {% if lote.sin_cambio %}<p class="p-soft">{{ lote.sin_cambio }} cantidad{{ lote.sin_cambio|pluralize:",es" }} ya {{ lote.sin_cambio|pluralize:"era,eran" }} igual{{ lote.sin_cambio|pluralize:",es" }} a lo registrado, por eso no generaron movimiento.</p>{% endif %}
 
 {# ---- Verificación de la entrada ---- #}
-{% if lote.requiere_verificacion %}
+{% if lote.requiere_verificacion and not lote.anulado %}
 <div class="p-card p-verif {% if estado == 'verificada' %}hecha{% elif estado == 'con_observacion' %}obs{% endif %}">
   <h2>Verificación de la entrada</h2>
   {% for r in por_ubicacion %}
     <div class="p-linea">
-      <b>{{ r.nombre }}</b>
+      <b>{{ r.nombre }}</b>{% if r.rol %} <span class="p-tag gris" title="{% if r.rol == 'ENVÍA' %}De este lugar salieron las unidades{% else %}A este lugar llegaron las unidades{% endif %}">{{ r.rol }}</span>{% endif %}
       {% if r.verificacion %}
         <span class="p-tag {% if r.verificacion.observacion %}obs{% else %}ok{% endif %}">{% if r.verificacion.observacion %}CON OBSERVACIÓN{% else %}VERIFICADA{% endif %}</span>
         <span class="p-soft">por <b>{{ r.verificacion.usuario.username|default:"—" }}</b> el {{ r.verificacion.creado|date:"d/m/Y H:i" }}{% if r.verificacion.usuario and r.verificacion.usuario == lote.usuario %} · <em>(la misma persona que la registró)</em>{% endif %}</span>
@@ -33,13 +53,13 @@
 
   {% if puede_verificar %}
     <form method="post" action="{% url 'panel:lote_verificar' lote.pk %}" style="margin-top:.6rem">{% csrf_token %}
-      <p class="p-soft" style="margin:.2rem 0">Revisa que lo que llegó coincida con la tabla de abajo{% if ubicaciones_a_verificar %} (verificarás: <b>{{ ubicaciones_a_verificar|join:", " }}</b>){% endif %}.</p>
+      <p class="p-soft" style="margin:.2rem 0">{% if es_traslado %}Revisa que las unidades que <b>salieron</b> de tu lugar (o que <b>llegaron</b> a él) coincidan con la tabla de abajo{% elif lote.modo == 'fijar' %}Revisa que la cantidad que quedó coincida con lo que hay en físico{% else %}Revisa que lo que llegó coincida con la tabla de abajo{% endif %}{% if ubicaciones_a_verificar %} (verificarás: <b>{{ ubicaciones_a_verificar|join:", " }}</b>){% endif %}.</p>
       <label>Observación (opcional) — si algo no coincide, anótalo
         <textarea name="observacion" maxlength="500" placeholder="Ej: faltaron 2 cubos / llegó una caja dañada / todo conforme"></textarea></label>
-      <button class="p-btn" type="submit">✔ Confirmar: revisé esta entrada</button>
+      <button class="p-btn" type="submit">✔ Confirmar: revisé {% if es_traslado %}este traslado{% else %}esta entrada{% endif %}</button>
     </form>
   {% elif estado == 'por_verificar' or estado == 'parcial' %}
-    <p class="p-soft" style="margin:.5rem 0 0">Esta entrada debe confirmarla el trabajador de la ubicación indicada.</p>
+    <p class="p-soft" style="margin:.5rem 0 0">Esta entrada debe confirmarla el trabajador de {% if es_traslado %}los dos lugares: el que <b>envía</b> y el que <b>recibe</b>{% else %}la ubicación indicada{% endif %}.</p>
   {% endif %}
   {% if user.is_staff and hay_verificaciones %}
     <form method="post" action="{% url 'panel:lote_reabrir' lote.pk %}" style="margin-top:.5rem" onsubmit="return confirm('¿Quitar la verificación? La entrada volverá a «por verificar».')">{% csrf_token %}
@@ -71,4 +91,18 @@
   </tbody>
 </table>
 </div>
+
+{% if puede_anular %}
+<form class="p-card" method="post" action="{% url 'panel:lote_anular' lote.pk %}"
+      onsubmit="return confirm('¿Anular {% if es_traslado %}este traslado{% else %}esta entrada{% endif %}? El stock volverá a lo que era antes de ella. Queda en el historial y no se puede deshacer.');">{% csrf_token %}
+  <h2>¿Te equivocaste? Anular {% if es_traslado %}el traslado{% else %}la entrada{% endif %}</h2>
+  <p class="p-soft">Se deshacen todos sus movimientos (queda en el historial como «Entrada anulada»; no se borra nada), igual que al anular una venta.</p>
+  {% if quedarian_negativos %}
+  <p class="p-soft" style="color:#b36b00">⚠ Parte de lo que entró ya se vendió o se movió: si anulas, estos quedarían en negativo (= unidades por cubrir):
+    {% for e in quedarian_negativos %}<b>{{ e.producto.nombre }}</b> en {{ e.ubicacion.nombre }} ({{ e.actual }} → {{ e.quedaria }}){% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+  {% endif %}
+  <label>Motivo <input type="text" name="motivo" maxlength="250" placeholder="Ej: me equivoqué de producto / escribí 100 en vez de 10"></label>
+  <button class="p-btn p-btn-peligro" type="submit">Anular y devolver el stock</button>
+</form>
+{% endif %}
 {% endblock %}

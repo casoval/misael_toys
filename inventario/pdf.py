@@ -595,17 +595,24 @@ def generar_pdf_lote(lote):
     st = _estilos()
     buf = BytesIO()
     numero = f"{lote.pk:05d}"
-    doc = _documento(buf, f"Entrada de productos {numero}", config)
+    doc = _documento(buf, f"{'Traslado' if lote.modo == lote.TRASLADO else 'Entrada'} de productos {numero}", config)
 
     el = [_cabecera(config, st, logo_alto_mm=26, logo_ancho_mm=40), Spacer(1, 4 * mm)]
     fecha = timezone.localtime(lote.creado)
-    el += [Paragraph(f"ENTRADA DE PRODUCTOS N° {numero}", st["titulo"]), Spacer(1, 2 * mm)]
-    modo = "Conteo físico (la cantidad quedó fijada)" if lote.modo == lote.FIJAR else "Suma al stock actual"
+    es_traslado = lote.modo == lote.TRASLADO
+    el += [Paragraph(f"{'TRASLADO' if es_traslado else 'ENTRADA'} DE PRODUCTOS N° {numero}", st["titulo"]), Spacer(1, 2 * mm)]
+    modo = {lote.FIJAR: "Conteo físico / corrección (la cantidad quedó fijada)",
+            lote.TRASLADO: "Traslado entre ubicaciones"}.get(lote.modo, "Suma al stock actual")
     datos = [f"Fecha: {fecha:%d/%m/%Y}  ·  Hora: {fecha:%H:%M}",
              f"Registró: <b>{_esc(lote.usuario.username) if lote.usuario else '—'}</b>",
              f"Tipo: <b>{modo}</b>"]
     if lote.nota:
         datos.append(f"Nota: {_esc(lote.nota)}")
+    if lote.anulado:
+        quien = _esc(lote.anulado_por.username) if lote.anulado_por else "—"
+        cuando = f" el {timezone.localtime(lote.anulado_en):%d/%m/%Y %H:%M}" if lote.anulado_en else ""
+        datos.append(f"<font color='#C0392B'><b>ENTRADA ANULADA</b> por {quien}{cuando}"
+                     + (f" — {_esc(lote.motivo_anulacion)}" if lote.motivo_anulacion else "") + "</font>")
     el += [Paragraph("<br/>".join(datos), st["normal"]), Spacer(1, 4 * mm)]
 
     movs = list(lote.movimientos.select_related("producto", "ubicacion").prefetch_related("producto__imagenes")
@@ -641,10 +648,14 @@ def generar_pdf_lote(lote):
     tabla.setStyle(TableStyle(estilo))
     el += [tabla, Spacer(1, 4 * mm)]
 
-    total = sum(m.cantidad for m in movs)
+    if es_traslado:
+        etiqueta_total, total_txt = "Unidades trasladadas", str(sum(m.cantidad for m in movs if m.cantidad > 0))
+    else:
+        total = sum(m.cantidad for m in movs)
+        etiqueta_total, total_txt = ("Diferencia neta" if lote.modo == lote.FIJAR else "Total de unidades"), f"{total:+d}"
     resumen = [[Paragraph(f"<b>Productos:</b> {len({m.producto_id for m in movs})}", st["normal"]),
                 Paragraph(f"<b>Cantidades:</b> {len(movs)}", st["normal"]),
-                Paragraph(f"<b>{'Diferencia neta' if lote.modo == lote.FIJAR else 'Total de unidades'}:</b> {total:+d}", st["normal"])]]
+                Paragraph(f"<b>{etiqueta_total}:</b> {total_txt}", st["normal"])]]
     for nombre, u in por_ubicacion.items():
         resumen.append([Paragraph(f"{_esc(nombre)}", st["normal"]), "", Paragraph(f"{u:+d} unid.", st["normal"])])
     r = Table(resumen, colWidths=[60 * mm, 40 * mm, 69 * mm])
@@ -653,16 +664,18 @@ def generar_pdf_lote(lote):
     el += [KeepTogether([r])]
 
     # Verificación del trabajador del lugar (si la entrada la necesita), por ubicación
-    if lote.requiere_verificacion and movs:
+    if lote.requiere_verificacion and movs and not lote.anulado:
         verifs = {v.ubicacion_id: v for v in lote.verificaciones.select_related("usuario")}
         lineas = []
-        for ubicacion_id, nombre in sorted({m.ubicacion_id: m.ubicacion.nombre for m in movs}.items(), key=lambda x: x[1]):
+        a_verificar = {m.ubicacion_id: m.ubicacion.nombre for m in movs}
+        for ubicacion_id, nombre in sorted(a_verificar.items(), key=lambda x: x[1]):
             v = verifs.get(ubicacion_id)
+            rol = f" ({'envía' if por_ubicacion.get(nombre, 0) < 0 else 'recibe'})" if es_traslado else ""
             if v is None:
-                lineas.append(f"<b>{_esc(nombre)}:</b> pendiente de verificar")
+                lineas.append(f"<b>{_esc(nombre)}{rol}:</b> pendiente de verificar")
                 continue
             quien = _esc(v.usuario.username) if v.usuario else "—"
-            linea = f"<b>{_esc(nombre)}:</b> verificada por {quien} el {timezone.localtime(v.creado):%d/%m/%Y %H:%M}"
+            linea = f"<b>{_esc(nombre)}{rol}:</b> verificada por {quien} el {timezone.localtime(v.creado):%d/%m/%Y %H:%M}"
             if v.observacion:
                 linea += f"<br/>Observación: {_esc(v.observacion)}"
             lineas.append(linea)
@@ -670,7 +683,8 @@ def generar_pdf_lote(lote):
                                                 Spacer(1, 1 * mm), Paragraph("<br/>".join(lineas), st["normal"])])]
 
     firmas = Table(
-        [["", "", ""], [Paragraph("Entregado por", st["chico"]), "", Paragraph("Recibido / verificado por", st["chico"])]],
+        [["", "", ""], [Paragraph("Entregado por (envía)" if es_traslado else "Entregado por", st["chico"]), "",
+                        Paragraph("Recibido por (recibe)" if es_traslado else "Recibido / verificado por", st["chico"])]],
         colWidths=[70 * mm, 29 * mm, 70 * mm], rowHeights=[14 * mm, 5 * mm],
     )
     firmas.setStyle(TableStyle([("LINEBELOW", (0, 0), (0, 0), 0.6, SOFT), ("LINEBELOW", (2, 0), (2, 0), 0.6, SOFT),
@@ -679,7 +693,8 @@ def generar_pdf_lote(lote):
            Paragraph("Documento interno de control de inventario.", st["chico"])])]
 
     pie = _dibujar_pie(config)
-    doc.build(el, onFirstPage=pie, onLaterPages=pie)
+    extra = {"canvasmaker": _canvas_con_marca("ANULADA")} if lote.anulado else {}
+    doc.build(el, onFirstPage=pie, onLaterPages=pie, **extra)
     return buf.getvalue()
 
 
@@ -833,32 +848,42 @@ def generar_pdf_verificacion(verificacion, solo_diferencias=False):
     fotos, marcador = _fotos_de_filas([i.producto for i in mostrados])
     con_fotos = bool(fotos)
     c = 3 if con_fotos else 2             # columna del nombre (la foto va justo antes)
-    filas = [["N°", "Cód."] + [""] * con_fotos + ["Producto", "Sistema", "Contado", "Diferencia"]]
+    con_obs = any(i.observacion for i in mostrados)    # la columna solo aparece si hay alguna observación
+    filas = [["N°", "Cód."] + [""] * con_fotos + ["Producto", "Sistema", "Contado", "Diferencia"] + ["Observación"] * con_obs]
     rojas, verdes, resaltadas = [], [], []
     for n, i in enumerate(mostrados, start=1):
         d = i.diferencia
         fila = [str(n), i.producto.codigo or "—"]
         if con_fotos:
             fila.append(_imagen_fila(fotos, marcador, i.producto_id))
-        filas.append(fila + [Paragraph(_esc(i.producto.nombre), st["normal"]), str(i.esperado), str(i.contado),
-                             (f"{d:+d}" + (" (sobra)" if d > 0 else " (falta)")) if d else "OK"])
+        fila += [Paragraph(_esc(i.producto.nombre), st["normal"]), str(i.esperado), str(i.contado),
+                 (f"{d:+d}" + (" (sobra)" if d > 0 else " (falta)")) if d else "OK"]
+        if con_obs:
+            fila.append(Paragraph(_esc(i.observacion), st["chico"]) if i.observacion else "")
+        filas.append(fila)
         if d:
             resaltadas.append(n)
             (verdes if d > 0 else rojas).append(n)
     if not mostrados:
-        filas.append(["", ""] + [""] * con_fotos + [Paragraph("Ningún producto tuvo diferencia." if solo_diferencias else "Sin productos contados.", st["chico"]), "", "", ""])
-    anchos = [9, 17] + [11] * con_fotos + [59 if con_fotos else 70, 21, 21, 31]
+        filas.append(["", ""] + [""] * con_fotos + [Paragraph("Ningún producto tuvo diferencia." if solo_diferencias else "Sin productos contados.", st["chico"]), "", "", ""] + [""] * con_obs)
+    if con_obs:
+        anchos = [9, 16] + [11] * con_fotos + [40 if con_fotos else 51, 16, 16, 24, 37]
+    else:
+        anchos = [9, 17] + [11] * con_fotos + [59 if con_fotos else 70, 21, 21, 31]
     tabla = _tabla_items(filas, [a * mm for a in anchos])
-    estilo = [("ALIGN", (0, 0), (1, -1), "CENTER"), ("ALIGN", (c, 0), (c, -1), "LEFT"), ("ALIGN", (c + 1, 0), (-1, -1), "CENTER"),
-              ("FONTNAME", (-2, 1), (-1, -1), "Helvetica-Bold")]
+    col_dif = c + 3                       # columna «Diferencia»
+    estilo = [("ALIGN", (0, 0), (1, -1), "CENTER"), ("ALIGN", (c, 0), (c, -1), "LEFT"), ("ALIGN", (c + 1, 0), (col_dif, -1), "CENTER"),
+              ("FONTNAME", (col_dif - 1, 1), (col_dif, -1), "Helvetica-Bold")]
+    if con_obs:
+        estilo.append(("ALIGN", (col_dif + 1, 0), (col_dif + 1, -1), "LEFT"))
     if con_fotos:
         estilo += [("ALIGN", (2, 0), (2, -1), "CENTER"), ("TOPPADDING", (0, 1), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 1), (-1, -1), 1.5)]
     for n in resaltadas:
         estilo.append(("BACKGROUND", (0, n), (-1, n), colors.HexColor("#FFF4E0")))
     for n in rojas:
-        estilo.append(("TEXTCOLOR", (-1, n), (-1, n), colors.HexColor("#C0392B")))
+        estilo.append(("TEXTCOLOR", (col_dif, n), (col_dif, n), colors.HexColor("#C0392B")))
     for n in verdes:
-        estilo.append(("TEXTCOLOR", (-1, n), (-1, n), colors.HexColor("#2E8B3D")))
+        estilo.append(("TEXTCOLOR", (col_dif, n), (col_dif, n), colors.HexColor("#2E8B3D")))
     tabla.setStyle(TableStyle(estilo))
     el += [tabla]
     if solo_diferencias and n_ok:

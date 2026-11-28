@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from .models import (
     Cotizacion, CotizacionItem, CotizacionItemPersonalizado, FotoItemPersonalizado, LoteStock, MovimientoStock,
-    ReglaDescuento, Stock, Venta, VentaItem,
+    ReglaDescuento, Stock, Venta, VentaItem, VerificacionStock,
 )
 
 ENTERO = Decimal("1")
@@ -143,9 +143,10 @@ def _stock_bloqueado(producto, ubicacion):
 
 
 @transaction.atomic
-def mover_stock(producto, ubicacion, delta, tipo, usuario=None, nota="", venta=None, permitir_negativo=False, lote=None):
+def mover_stock(producto, ubicacion, delta, tipo, usuario=None, nota="", venta=None, permitir_negativo=False, lote=None,
+                anula_lote=None):
     """Suma/resta stock en una ubicación y deja el rastro en el historial.
-    Solo las ventas pueden dejar el stock en negativo (`permitir_negativo`)."""
+    Solo las ventas y las anulaciones pueden dejar el stock en negativo (`permitir_negativo`)."""
     if delta == 0:
         raise ErrorNegocio("La cantidad no puede ser 0.")
     stock = _stock_bloqueado(producto, ubicacion)
@@ -162,7 +163,8 @@ def mover_stock(producto, ubicacion, delta, tipo, usuario=None, nota="", venta=N
     stock.save(update_fields=["cantidad"])
     return MovimientoStock.objects.create(
         producto=producto, ubicacion=ubicacion, cantidad=delta, tipo=tipo,
-        usuario=usuario, nota=nota, venta=venta, lote=lote, antes=antes, despues=stock.cantidad,
+        usuario=usuario, nota=nota, venta=venta, lote=lote, anula_lote=anula_lote,
+        antes=antes, despues=stock.cantidad,
     )
 
 
@@ -176,13 +178,43 @@ def registrar_ingreso(producto, ubicacion, cantidad, usuario, nota="", lote=None
 
 
 @transaction.atomic
-def trasladar(producto, origen, destino, cantidad, usuario, nota=""):
+def trasladar_varios(items, origen, destino, usuario, nota=""):
+    """Mueve VARIOS productos de un lugar a otro en una sola operación y la deja como UNA entrada (lote de tipo
+    «traslado»), igual que un ingreso: la confirman el trabajador del lugar que ENVÍA (lo que salió) y el del que
+    RECIBE (lo que llegó), y se puede imprimir o anular. `items`: [(producto, cantidad)]. Un mismo producto
+    repetido se suma. Devuelve el `LoteStock`.
+
+    Todo o nada: si en el origen falta stock de alguno, no se mueve NADA y el mensaje lista todos los que faltan."""
     if origen == destino:
         raise ErrorNegocio("El origen y el destino son el mismo lugar.")
-    if cantidad <= 0:
-        raise ErrorNegocio("La cantidad debe ser mayor que 0.")
-    mover_stock(producto, origen, -cantidad, MovimientoStock.TRASLADO, usuario, f"A {destino.nombre}. {nota}".strip())
-    mover_stock(producto, destino, cantidad, MovimientoStock.TRASLADO, usuario, f"Desde {origen.nombre}. {nota}".strip())
+    juntos = {}
+    for producto, cantidad in items:
+        if cantidad <= 0:
+            raise ErrorNegocio(f"«{producto.nombre}»: la cantidad debe ser mayor que 0.")
+        juntos[producto] = juntos.get(producto, 0) + cantidad
+    if not juntos:
+        raise ErrorNegocio("Elige al menos un producto para trasladar.")
+    hay = {st.producto_id: st.cantidad for st in Stock.objects.filter(ubicacion=origen, producto__in=list(juntos))}
+    faltan = [f"«{p.nombre}» (hay {hay.get(p.pk, 0)}, se pidió {c})"
+              for p, c in sorted(juntos.items(), key=lambda x: x[0].nombre.lower()) if hay.get(p.pk, 0) < c]
+    if faltan:
+        raise ErrorNegocio(f"No hay suficiente stock en {origen.nombre} para: " + "; ".join(faltan) + ".")
+    lote = LoteStock.objects.create(usuario=usuario, modo=LoteStock.TRASLADO, nota=(nota or "")[:200],
+                                    requiere_verificacion=True)
+    base = f"Traslado #{lote.pk}"
+    for producto, cantidad in sorted(juntos.items(), key=lambda x: x[0].nombre.lower()):
+        mover_stock(producto, origen, -cantidad, MovimientoStock.TRASLADO, usuario,
+                    f"{base}: a {destino.nombre}. {nota}".strip(), lote=lote)
+        mover_stock(producto, destino, cantidad, MovimientoStock.TRASLADO, usuario,
+                    f"{base}: desde {origen.nombre}. {nota}".strip(), lote=lote)
+    lote.aplicados = 2 * len(juntos)
+    lote.save(update_fields=["aplicados"])
+    return lote
+
+
+def trasladar(producto, origen, destino, cantidad, usuario, nota=""):
+    """Traslado de UN producto (es `trasladar_varios` con un solo ítem). Devuelve el `LoteStock`."""
+    return trasladar_varios([(producto, cantidad)], origen, destino, usuario, nota)
 
 
 def ajustar(producto, ubicacion, nueva_cantidad, usuario, nota="", lote=None):
@@ -196,6 +228,19 @@ def ajustar(producto, ubicacion, nueva_cantidad, usuario, nota="", lote=None):
             raise ErrorNegocio("Esa ya es la cantidad registrada.")
         return mover_stock(producto, ubicacion, delta, MovimientoStock.AJUSTE, usuario,
                            f"Ajuste de {actual} a {nueva_cantidad}. {nota}".strip(), lote=lote)
+
+
+@transaction.atomic
+def corregir_stock(producto, ubicacion, nueva_cantidad, usuario, nota=""):
+    """Corrige a mano el stock de UN producto en UN lugar (rotura, pérdida, error de carga…) y lo deja como una
+    ENTRADA (lote de tipo «fijar»), que el encargado del lugar puede ver y confirmar. Devuelve el `LoteStock`.
+    Si ya era esa cantidad no se guarda nada (ErrorNegocio)."""
+    lote = LoteStock.objects.create(usuario=usuario, modo=LoteStock.FIJAR, nota=(nota or "")[:200],
+                                    requiere_verificacion=True)
+    ajustar(producto, ubicacion, nueva_cantidad, usuario, f"Corrección #{lote.pk}. {nota}".strip(), lote=lote)
+    lote.aplicados = 1
+    lote.save(update_fields=["aplicados"])
+    return lote
 
 
 def repartir_total(pesos, total):
@@ -259,6 +304,54 @@ def carga_masiva(cambios, modo, usuario, nota="", origen=None, requiere_verifica
             aplicados += 1
     lote.aplicados, lote.sin_cambio = aplicados, sin_cambio
     lote.save(update_fields=["aplicados", "sin_cambio"])
+    return lote
+
+
+# --------------------------------------------------------------------------
+# Anular una entrada (lote) hecha por equivocación
+# --------------------------------------------------------------------------
+def efecto_de_anular(lote):
+    """Qué pasaría con el stock si se anulara la entrada: por cada movimiento, lo que hay ahora y lo que
+    quedaría. Sirve para avisar antes de confirmar (p. ej. «quedaría en negativo porque ya se vendió»)."""
+    movs = list(lote.movimientos.select_related("producto", "ubicacion").order_by("producto__nombre", "id"))
+    hay = {(s.producto_id, s.ubicacion_id): s.cantidad for s in Stock.objects.filter(
+        producto__in=[m.producto_id for m in movs], ubicacion__in=[m.ubicacion_id for m in movs])}
+    filas, acumulado = [], {}
+    for m in movs:
+        clave = (m.producto_id, m.ubicacion_id)
+        actual = acumulado.get(clave, hay.get(clave, 0))
+        acumulado[clave] = actual - m.cantidad
+        filas.append({"producto": m.producto, "ubicacion": m.ubicacion, "actual": actual,
+                      "quedaria": actual - m.cantidad, "negativo": actual - m.cantidad < 0})
+    return filas
+
+
+@transaction.atomic
+def anular_lote(lote, usuario, motivo=""):
+    """Anula una entrada hecha por equivocación: deshace TODOS sus movimientos (cada uno queda en el historial
+    como «Entrada anulada») y la marca como anulada. No se borra nada, igual que con las ventas.
+
+    · Nunca se bloquea por falta de stock: si lo que entró ya se vendió, el stock queda en negativo (= por
+      cubrir), igual que una venta sin stock. En `lote.negativos` quedan los movimientos que lo dejaron así.
+    · Si la entrada era el ajuste de una verificación de stock, esa verificación vuelve a «por revisar».
+    · Una entrada anulada ya no pide verificación."""
+    lote = LoteStock.objects.select_for_update().get(pk=lote.pk)
+    if lote.anulado:
+        raise ErrorNegocio("Esta entrada ya está anulada.")
+    motivo = " ".join((motivo or "").split())[:250]
+    sufijo = f" Motivo: {motivo}" if motivo else ""
+    negativos = []
+    for m in lote.movimientos.select_related("producto", "ubicacion").order_by("-id"):
+        rev = mover_stock(m.producto, m.ubicacion, -m.cantidad, MovimientoStock.ANULACION_LOTE, usuario,
+                          f"Anulación entrada #{lote.pk}.{sufijo}", permitir_negativo=True, anula_lote=lote)
+        if rev.despues < 0 and (rev.antes or 0) >= 0:
+            negativos.append(rev)
+    for v in VerificacionStock.objects.filter(lote_ajuste=lote):
+        v.resolucion, v.resuelta_por, v.resuelta_en, v.lote_ajuste = VerificacionStock.SIN_REVISAR, None, None, None
+        v.save(update_fields=["resolucion", "resuelta_por", "resuelta_en", "lote_ajuste"])
+    lote.anulado, lote.anulado_por, lote.anulado_en, lote.motivo_anulacion = True, usuario, timezone.now(), motivo
+    lote.save(update_fields=["anulado", "anulado_por", "anulado_en", "motivo_anulacion"])
+    lote.negativos = negativos
     return lote
 
 

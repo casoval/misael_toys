@@ -15,6 +15,8 @@
   const norm = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const input = (f) => f.querySelector("[data-celda]");
   const escrita = (f) => input(f).value.trim() !== "";
+  const obs = (f) => f.querySelector("[data-obs]");
+  const conObs = (f) => obs(f) && obs(f).value.trim() !== "";
   const hay = (f) => parseInt(f.dataset.hay, 10) || 0;
 
   function filtrar() {
@@ -39,6 +41,7 @@
       const celda = f.querySelector("[data-dif]");
       const t = input(f).value.trim();
       if (hay(f) !== 0) aContar++;
+      f.classList.toggle("p-obs-sin-conteo", conObs(f) && t === "");   // observación escrita pero sin cantidad contada
       if (t === "" || !/^-?\d+$/.test(t)) { celda.textContent = ""; f.classList.remove("editada", "p-fila-dif"); return; }
       const dif = parseInt(t, 10) - hay(f);
       contados++;
@@ -71,16 +74,25 @@
     contar(); filtrar();
   });
 
-  // Enter baja a la casilla de abajo (no envía el formulario)
+  // Enter baja a la casilla de abajo (no envía el formulario); en la observación solo evita enviar por accidente
   form.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || !e.target.matches("[data-celda]")) return;
+    if (e.key !== "Enter" || !e.target.matches("[data-celda], [data-obs]")) return;
     e.preventDefault();
+    const campo = e.target.matches("[data-obs]") ? obs : input;
     const sig = filas.slice(filas.indexOf(e.target.closest("tr")) + 1).find((f) => !f.hidden);
-    if (sig) { input(sig).focus(); input(sig).select(); }
+    if (sig) { campo(sig).focus(); campo(sig).select(); }
   });
 
   form.addEventListener("submit", (e) => {
     if (form.dataset.enviando) { e.preventDefault(); return; }
+    const huerfanas = filas.filter((f) => conObs(f) && !escrita(f));
+    if (huerfanas.length) {
+      e.preventDefault();
+      huerfanas[0].scrollIntoView({ block: "center" });
+      input(huerfanas[0]).focus();
+      alert("Escribiste observación en " + huerfanas.length + " producto(s) sin la cantidad contada (quedaron resaltados). Escribe cuánto contaste o borra la observación.");
+      return;
+    }
     const contados = filas.filter(escrita).length;
     const difs = filas.filter((f) => escrita(f) && parseInt(input(f).value, 10) !== hay(f)).length;
     if (!confirm("Vas a guardar la verificación: " + contados + " producto(s) contado(s), " + difs + " con diferencia.\n\nEsto NO cambia el stock; un administrador revisará las diferencias.\n\n¿Guardar?")) { e.preventDefault(); return; }

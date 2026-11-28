@@ -15,7 +15,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Exists, F, OuterRef
+from django.db.models import Exists, F, OuterRef, Q
 from django.utils import timezone
 
 from catalogo.models import Producto
@@ -27,9 +27,10 @@ from .models import (
 from .servicios import ErrorNegocio, mover_stock
 
 # Estados de una entrada
-NO_REQUIERE, POR_VERIFICAR, PARCIAL, VERIFICADA, CON_OBSERVACION = (
-    "no_requiere", "por_verificar", "parcial", "verificada", "con_observacion")
+NO_REQUIERE, POR_VERIFICAR, PARCIAL, VERIFICADA, CON_OBSERVACION, ANULADA = (
+    "no_requiere", "por_verificar", "parcial", "verificada", "con_observacion", "anulada")
 ETIQUETAS_ENTRADA = {
+    ANULADA: "Anulada",
     NO_REQUIERE: "Sin verificación",
     POR_VERIFICAR: "Por verificar",
     PARCIAL: "Verificación parcial",
@@ -54,7 +55,14 @@ def ubicaciones_del_usuario(usuario):
 
 
 def ids_ubicaciones_de_lote(lote):
+    """Todas las ubicaciones que toca la entrada (sirve para saber quién PUEDE VERLA)."""
     return set(lote.movimientos.values_list("ubicacion_id", flat=True).distinct())
+
+
+def ids_ubicaciones_a_verificar(lote):
+    """Ubicaciones cuyo trabajador debe CONFIRMAR la entrada: todas las que toca. En un traslado son las dos:
+    el lugar que ENVÍA confirma lo que salió y el que RECIBE confirma lo que llegó (así queda todo verificado)."""
+    return ids_ubicaciones_de_lote(lote)
 
 
 def ubicaciones_que_puede_verificar(usuario, ids_lote):
@@ -74,8 +82,10 @@ def puede_ver_lote(usuario, lote):
 # --------------------------------------------------------------------------
 # Verificación de entradas
 # --------------------------------------------------------------------------
-def estado_entrada(requiere, ids_ubicaciones, verificaciones):
-    """Estado de una entrada a partir de sus ubicaciones y de las verificaciones hechas."""
+def estado_entrada(requiere, ids_ubicaciones, verificaciones, anulado=False):
+    """Estado de una entrada a partir de las ubicaciones que deben verificarla y de las verificaciones hechas."""
+    if anulado:
+        return ANULADA
     if not requiere or not ids_ubicaciones:
         return NO_REQUIERE
     hechas = {v.ubicacion_id for v in verificaciones}
@@ -87,8 +97,9 @@ def estado_entrada(requiere, ids_ubicaciones, verificaciones):
 def entradas_por_verificar(ids_ubicaciones=None):
     """Ids de entradas que aún esperan verificación. `ids_ubicaciones`: solo las que tocan esos lugares
     (y solo cuenta lo pendiente EN ellos). None → todas las ubicaciones."""
-    movs = MovimientoStock.objects.filter(lote__requiere_verificacion=True)
-    hechas = VerificacionLote.objects.filter(lote__requiere_verificacion=True)
+    # Las entradas anuladas ya no esperan nada.
+    movs = MovimientoStock.objects.filter(lote__requiere_verificacion=True, lote__anulado=False)
+    hechas = VerificacionLote.objects.filter(lote__requiere_verificacion=True, lote__anulado=False)
     if ids_ubicaciones is not None:
         movs = movs.filter(ubicacion_id__in=list(ids_ubicaciones))
         hechas = hechas.filter(ubicacion_id__in=list(ids_ubicaciones))
@@ -106,14 +117,18 @@ def entradas_por_verificar_de(usuario):
 @transaction.atomic
 def verificar_entrada(lote, usuario, observacion=""):
     """El usuario confirma la entrada en TODAS sus ubicaciones que aún no estaban verificadas."""
+    # Se relee con bloqueo: si otro usuario la anuló hace un instante, no se debe poder confirmar.
+    lote = LoteStock.objects.select_for_update().get(pk=lote.pk)
+    if lote.anulado:
+        raise ErrorNegocio("Esta entrada está anulada: ya no se puede verificar.")
     if not lote.requiere_verificacion:
         raise ErrorNegocio("Esta entrada no necesita verificación.")
-    ids_lote = ids_ubicaciones_de_lote(lote)
+    ids_lote = ids_ubicaciones_a_verificar(lote)
     hechas = set(lote.verificaciones.values_list("ubicacion_id", flat=True))
     a_verificar = ubicaciones_que_puede_verificar(usuario, ids_lote) - hechas
     if not a_verificar:
-        raise ErrorNegocio("No hay nada que verificar aquí: ya está verificada, o la entrada corresponde a "
-                           "otra ubicación.")
+        raise ErrorNegocio("No hay nada que verificar aquí: ya está verificada, o la debe confirmar el "
+                           "trabajador de otra ubicación.")
     observacion = " ".join((observacion or "").split())[:500]
     for ubicacion_id in sorted(a_verificar):
         VerificacionLote.objects.create(lote=lote, ubicacion_id=ubicacion_id, usuario=usuario, observacion=observacion)
@@ -136,17 +151,25 @@ def productos_con_stock(ubicacion):
 
 
 @transaction.atomic
-def registrar_verificacion_stock(ubicacion, usuario, conteos, completa=True, nota=""):
+def registrar_verificacion_stock(ubicacion, usuario, conteos, completa=True, nota="", observaciones=None):
     """`conteos`: {producto: cantidad contada (>= 0)}. Guarda lo que decía el sistema y lo contado.
-    NO cambia el stock."""
+    `observaciones`: {producto: texto} con información de cada producto (opcional, ej. «2 rotos»); solo se
+    admiten de productos que se contaron. NO cambia el stock."""
     if not conteos:
         raise ErrorNegocio("Escribe al menos una cantidad contada.")
     if any(c < 0 for c in conteos.values()):
         raise ErrorNegocio("Lo contado no puede ser negativo.")
+    observaciones = {p: " ".join((t or "").split())[:300] for p, t in (observaciones or {}).items()}
+    observaciones = {p: t for p, t in observaciones.items() if t}
+    sin_contar = [p for p in observaciones if p not in conteos]
+    if sin_contar:
+        raise ErrorNegocio("Escribiste una observación de un producto que no contaste: "
+                           + ", ".join(p.codigo or p.nombre for p in sin_contar) + ".")
     esperado = dict(Stock.objects.filter(ubicacion=ubicacion, producto__in=list(conteos)).values_list("producto_id", "cantidad"))
     ver = VerificacionStock.objects.create(ubicacion=ubicacion, usuario=usuario, completa=completa, nota=(nota or "")[:300])
     VerificacionStockItem.objects.bulk_create([
-        VerificacionStockItem(verificacion=ver, producto=p, esperado=esperado.get(p.pk, 0), contado=c)
+        VerificacionStockItem(verificacion=ver, producto=p, esperado=esperado.get(p.pk, 0), contado=c,
+                              observacion=observaciones.get(p, ""))
         for p, c in conteos.items()
     ])
     return ver
