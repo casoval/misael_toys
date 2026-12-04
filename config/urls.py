@@ -5,12 +5,12 @@ from django.conf.urls.static import static
 from django.views.generic import TemplateView
 from django.contrib.sitemaps.views import sitemap
 
-from catalogo.sitemaps import InicioSitemap, CategoriaSitemap, ProductoSitemap
+from catalogo.sitemaps import InicioSitemap, ColoresSitemap, CategoriaSitemap, ProductoSitemap
 from django.http import HttpResponse
 
 handler404 = 'catalogo.views.error_404'
 
-sitemaps = {"inicio": InicioSitemap, "categorias": CategoriaSitemap, "productos": ProductoSitemap}
+sitemaps = {"inicio": InicioSitemap, "colores": ColoresSitemap, "categorias": CategoriaSitemap, "productos": ProductoSitemap}
 
 urlpatterns = [
     path('admin/', admin.site.urls),

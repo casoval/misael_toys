@@ -26,6 +26,17 @@ class InicioSitemap(_Base):
         return reverse(item)
 
 
+class ColoresSitemap(_Base):
+    changefreq = "monthly"
+    priority = 0.6
+
+    def items(self):
+        return ["catalogo:colores"]
+
+    def location(self, item):
+        return reverse(item)
+
+
 class CategoriaSitemap(_Base):
     changefreq = "weekly"
     priority = 0.9

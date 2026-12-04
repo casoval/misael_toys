@@ -341,3 +341,82 @@ class CodigoVisibleEnElCatalogoTests(TestCase):
         css = (Path(settings.BASE_DIR) / "static" / "css" / "style.css").read_text(encoding="utf-8")
         for clase in (".tarjeta-pie", ".tarjeta-codigo", ".detalle-codigo"):
             self.assertIn(clase, css)
+
+
+class CatalogoDeColoresTests(TestCase):
+    """Página /colores/: tipos de PLA, colores en stock y a pedido (versión web del PDF)."""
+
+    def setUp(self):
+        from . import colores_catalogo
+        self.datos = colores_catalogo
+        self.config = ConfiguracionSitio.get()
+
+    def test_los_datos_coinciden_con_el_pdf(self):
+        cantidades = {t["nombre"]: t["cantidad"] for t in self.datos.TIPOS}
+        self.assertEqual(cantidades, {
+            "PLA": 17, "PLA Matte": 15, "PLA Silk": 31, "PLA Especial": 3,
+            "PLA Metálico": 4, "PLA Galaxy": 3, "PLA Glow": 5,
+        })
+        self.assertEqual(self.datos.total_colores(), 78)
+
+    def test_solo_el_pla_normal_esta_en_stock(self):
+        en_stock = [t["nombre"] for t in self.datos.TIPOS if t["en_stock"]]
+        self.assertEqual(en_stock, ["PLA"])
+
+    def test_los_codigos_son_unicos_y_siguen_la_numeracion(self):
+        codigos = [c["codigo"] for t in self.datos.TIPOS for c in t["colores"]]
+        self.assertEqual(len(codigos), len(set(codigos)))
+        for t in self.datos.TIPOS:
+            prefijo = t["colores"][0]["codigo"].split("-")[0]
+            esperados = [f"{prefijo}-{i:02d}" for i in range(1, t["cantidad"] + 1)]
+            self.assertEqual([c["codigo"] for c in t["colores"]], esperados)
+
+    def test_la_pagina_carga_y_muestra_codigos_y_estados(self):
+        r = self.client.get(reverse("catalogo:colores"))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Catálogo de colores y tipos")
+        for codigo in ("PLA-01", "MAT-08", "SLK-31", "ESP-03", "MET-04", "GAL-03", "GLW-05"):
+            self.assertContains(r, codigo)
+        self.assertContains(r, "Azul púrpura negro")
+        self.assertContains(r, "o rojo oscuro")
+        self.assertContains(r, "col-badge-stock")
+        self.assertContains(r, "col-badge-pedido")
+        self.assertContains(r, "colores.css")
+
+    def test_sin_whatsapp_no_hay_boton_de_pedido(self):
+        self.assertNotContains(self.client.get("/colores/"), "col-btn-wa")
+
+    def test_con_dos_whatsapp_hay_un_boton_por_numero(self):
+        self.config.whatsapp_numero = "59171234567"
+        self.config.whatsapp_numero_2 = "59176543210"
+        self.config.save()
+        r = self.client.get("/colores/")
+        self.assertContains(r, "https://wa.me/59171234567?text=")
+        self.assertContains(r, "https://wa.me/59176543210?text=")
+        self.assertEqual(r.content.decode().count('class="col-btn-wa"'), 2)
+
+    def test_seo_canonical_y_sitemap(self):
+        r = self.client.get("/colores/")
+        self.assertContains(r, '<link rel="canonical" href="')
+        self.assertContains(r, "/colores/")
+        self.assertNotContains(r, 'name="robots"')
+        self.assertContains(self.client.get("/sitemap.xml"), "/colores/")
+
+    def test_la_portada_enlaza_al_catalogo_de_colores(self):
+        r = self.client.get("/")
+        self.assertContains(r, 'class="franja-colores"')
+        self.assertContains(r, 'href="/colores/"')
+        self.assertContains(r, "78 colores en 7 tipos de PLA")
+
+    def test_la_ficha_del_producto_y_el_pie_enlazan_al_catalogo(self):
+        p = Producto.objects.create(nombre="Cubo sensorial", precio=Decimal("45"))
+        r = self.client.get(p.get_absolute_url())
+        self.assertContains(r, 'class="detalle-colores-mas"')
+        self.assertContains(r, 'class="footer-colores"')
+
+    def test_el_css_define_las_clases_de_la_pagina_y_del_aviso(self):
+        base = Path(settings.BASE_DIR) / "static" / "css"
+        colores = (base / "colores.css").read_text(encoding="utf-8")
+        for clase in (".col-grid", ".col-card", ".col-disco", ".fx-silk", ".fx-glow", ".fx-transparente"):
+            self.assertIn(clase, colores)
+        self.assertIn(".franja-colores", (base / "style.css").read_text(encoding="utf-8"))

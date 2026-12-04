@@ -24,6 +24,7 @@
   {% if seo.schema_json %}<script type="application/ld+json">{{ seo.schema_json|safe }}</script>{% endif %}
 
   <link rel="stylesheet" href="{% static 'css/style.css' %}">
+  {% block extra_head %}{% endblock %}
   <script src="https://unpkg.com/htmx.org@1.9.12"></script>
 </head>
 <body>
@@ -66,6 +67,7 @@
     {% if config.envios_nacionales %}<div class="footer-envios">🚚 {{ config.texto_envios }}</div>{% endif %}
     &copy; {% now "Y" %} {{ config.nombre_tienda|default:"Misael Toys" }} — hecho a mano, impreso en 3D, en Potosí, Bolivia.<br>
     Una iniciativa del <a href="https://neuromisael.com/" rel="noopener">Centro de Neurodesarrollo Infantil MISAEL · Potosí</a>
+    <div class="footer-colores"><a href="{% url 'catalogo:colores' %}">🎨 Catálogo de colores y tipos de PLA</a></div>
     <div class="footer-panel"><a href="{% url 'panel:stock' %}" class="acceso-panel" rel="nofollow">Acceder</a></div>
   </footer>
 

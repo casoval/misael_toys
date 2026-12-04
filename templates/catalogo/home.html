@@ -30,6 +30,15 @@
   {% for c in categorias %}<a href="{% url 'catalogo:categoria_detalle' c.slug %}" class="explora-link" style="--c: {{ c.color_fondo }};"{% if categoria_pagina and categoria_pagina.pk == c.pk %} aria-current="page"{% endif %}>{{ c.nombre }}</a>{% endfor %}
 </nav>
 
+<a class="franja-colores" href="{% url 'catalogo:colores' %}">
+  <span class="franja-colores-puntos" aria-hidden="true">{% for m in muestras_colores %}<span class="franja-punto" style="background: {{ m.fondo }};"></span>{% endfor %}</span>
+  <span class="franja-colores-texto">
+    <b>🎨 Elige el color de tu juguete</b>
+    <small>{{ total_colores }} colores en {{ total_tipos_colores }} tipos de PLA · el PLA normal está en stock, los demás se hacen a pedido</small>
+  </span>
+  <span class="franja-colores-boton">Ver catálogo de colores →</span>
+</a>
+
 <div class="promo-banner">
   <div class="promo-banner-inner">
     <span class="promo-badge">🔥 ¡Oferta imperdible! · Gran promoción</span>

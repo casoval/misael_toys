@@ -11,6 +11,7 @@ from django.http import Http404
 from .models import Categoria, Atributo, Producto, ConfiguracionSitio, LikeProducto
 from . import seo
 from .colores import COLORES_FILAMENTO
+from . import colores_catalogo
 
 COOKIE_VISITANTE = "mt_visitante"
 DOS_ANIOS_EN_SEGUNDOS = 60 * 60 * 24 * 365 * 2
@@ -153,6 +154,9 @@ def _vista_catalogo(request, categoria_pagina=None):
         "config": config,
         "categoria_pagina": categoria_pagina,
         "seo": seo.seo_catalogo(params_originales, config, pagina, pagina.number, categoria_pagina),
+        "muestras_colores": colores_catalogo.muestras_portada(),
+        "total_colores": colores_catalogo.total_colores(),
+        "total_tipos_colores": len(colores_catalogo.TIPOS),
         **_contexto_filtros(request),
     }
 
@@ -167,6 +171,30 @@ def _vista_catalogo(request, categoria_pagina=None):
 def home(request):
     """Página principal: el catálogo completo se ve directamente aquí, con filtros."""
     return _vista_catalogo(request)
+
+
+def colores(request):
+    """Catálogo de colores y tipos de PLA (versión web del PDF): lo que hay en
+    stock y lo que se imprime a pedido. Los datos viven en colores_catalogo.py."""
+    config = ConfiguracionSitio.get()
+    mensaje = (
+        "Hola, quiero hacer un pedido 🙂\n"
+        "Juguete: \nTipo de PLA: \nColor (código): "
+    )
+    whatsapp_opciones = [
+        {"titulo": w["titulo"], "url": f"https://wa.me/{w['numero']}?text={quote(mensaje)}"}
+        for w in config.whatsapps
+    ]
+    contexto = {
+        "config": config,
+        "tipos": colores_catalogo.TIPOS,
+        "total_colores": colores_catalogo.total_colores(),
+        "total_tipos": len(colores_catalogo.TIPOS),
+        "codigo_ejemplo": colores_catalogo.CODIGO_EJEMPLO,
+        "whatsapp_opciones": whatsapp_opciones,
+        "seo": seo.seo_colores(config, colores_catalogo.total_colores(), len(colores_catalogo.TIPOS)),
+    }
+    return render(request, "catalogo/colores.html", contexto)
 
 
 def categoria_detalle(request, slug):

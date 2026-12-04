@@ -197,3 +197,32 @@ def seo_producto(producto, config):
         "image": imagenes[0] if imagenes else abs_url(static("img/logo.png")),
         "schema_json": _json({"@context": "https://schema.org", "@graph": [prod, _breadcrumb(migas)]}),
     }
+
+
+def seo_colores(config, total_colores, total_tipos):
+    """SEO de la página /colores/ (catálogo de colores y tipos de PLA)."""
+    tienda = config.nombre_tienda or "Misael Toys"
+    url = abs_url(reverse("catalogo:colores"))
+    titulo = f"Catálogo de colores y tipos de PLA para tu juguete 3D | {tienda}"
+    descripcion = (
+        f"{total_colores} colores en {total_tipos} tipos de PLA para tus juguetes impresos en 3D: "
+        "PLA normal en stock y matte, silk, metálico, galaxy y glow a pedido."
+    )
+    pagina = {
+        "@type": "WebPage",
+        "name": "Catálogo de colores y tipos de PLA",
+        "url": url,
+        "description": descripcion,
+        "isPartOf": {"@id": abs_url("/") + "#tienda"},
+    }
+    migas = _breadcrumb([("Inicio", abs_url("/")), ("Colores", url)])
+    return {
+        "title": titulo,
+        "description": descripcion,
+        "h1": "Catálogo de colores y tipos",
+        "robots": None,
+        "canonical": url,
+        "og_type": "website",
+        "image": abs_url(static("img/logo.png")),
+        "schema_json": _json({"@context": "https://schema.org", "@graph": [_tienda(config), pagina, migas]}),
+    }

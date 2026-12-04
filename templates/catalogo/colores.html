@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/colores.css' %}">{% endblock %}
+
+{% block contenido %}
+<main class="col-pagina">
+
+  <nav class="col-migas" aria-label="Ruta">
+    <a href="{% url 'catalogo:home' %}">← Volver a los juguetes</a>
+  </nav>
+
+  <header class="col-hero">
+    <h1>{{ seo.h1 }}</h1>
+    <p class="col-hero-intro">Elige el tipo de material y el color de tu juguete. Hay <b>{{ total_colores }} colores</b> en <b>{{ total_tipos }} tipos de PLA</b>.</p>
+    <ul class="col-leyenda">
+      <li><span class="col-badge col-badge-stock">En stock</span> PLA normal: el material de siempre, ya disponible.</li>
+      <li><span class="col-badge col-badge-pedido">A pedido</span> Colores y tipos menos comunes: se imprimen cuando los pides.</li>
+    </ul>
+  </header>
+
+  <div class="col-barra">
+    <div class="col-filtro" role="group" aria-label="Mostrar">
+      <button type="button" class="col-filtro-btn" data-filtro="todos" aria-pressed="true">Todos</button>
+      <button type="button" class="col-filtro-btn" data-filtro="stock" aria-pressed="false">En stock</button>
+      <button type="button" class="col-filtro-btn" data-filtro="pedido" aria-pressed="false">A pedido</button>
+    </div>
+    <nav class="col-chips" aria-label="Tipos de PLA">
+      {% for t in tipos %}
+      <a class="col-chip" href="#{{ t.slug }}" data-estado="{% if t.en_stock %}stock{% else %}pedido{% endif %}" style="--acento: {{ t.acento }};">
+        <b>{{ t.nombre }}</b><small>{{ t.cantidad }} colores</small>
+      </a>
+      {% endfor %}
+    </nav>
+  </div>
+
+  {% for t in tipos %}
+  <section class="col-tipo" id="{{ t.slug }}" data-estado="{% if t.en_stock %}stock{% else %}pedido{% endif %}" style="--acento: {{ t.acento }};" aria-labelledby="titulo-{{ t.slug }}">
+    <div class="col-cabecera">
+      <span class="col-disco col-disco-grande fx-{{ t.muestra.efecto }}" style="--fondo: {{ t.muestra.fondo }};" aria-hidden="true"></span>
+      <div class="col-cabecera-texto">
+        <h2 id="titulo-{{ t.slug }}">{{ t.nombre }} <span class="col-badge {% if t.en_stock %}col-badge-stock{% else %}col-badge-pedido{% endif %}">{{ t.estado }}</span></h2>
+        <p class="col-lema">{{ t.lema }} · {{ t.cantidad }} colores · {{ t.rango }}</p>
+        <p>{{ t.descripcion }}</p>
+        <dl class="col-datos">
+          <div><dt>Acabado</dt><dd>{{ t.acabado }}</dd></div>
+          <div><dt>Ideal para</dt><dd>{{ t.ideal }}</dd></div>
+          <div><dt>Disponibilidad</dt><dd>{{ t.disponibilidad }}</dd></div>
+        </dl>
+      </div>
+    </div>
+
+    <ul class="col-grid">
+      {% for c in t.colores %}
+      <li class="col-card" title="{{ t.nombre }} · {{ c.nombre }} ({{ c.codigo }})">
+        <span class="col-disco fx-{{ c.efecto }}" style="--fondo: {{ c.fondo }};" aria-hidden="true"></span>
+        <span class="col-nombre">{{ c.nombre }}</span>
+        {% if c.aclaracion %}<span class="col-aclaracion">({{ c.aclaracion }})</span>{% endif %}
+        <span class="col-codigo">{{ c.codigo }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+
+  <section class="col-guia" aria-labelledby="titulo-guia">
+    <h2 id="titulo-guia">¿Qué es el PLA?</h2>
+    <p>El PLA (ácido poliláctico) es un bioplástico de origen vegetal y el material más usado en impresión 3D. Con él imprimimos todos nuestros juguetes: da buen detalle, colores firmes y un acabado uniforme. Los distintos tipos de PLA de este catálogo cambian solo en el acabado y el efecto del color.</p>
+    <p class="col-cuidado"><b>Cuidado:</b> el PLA se deforma con calor fuerte (por ejemplo, dentro de un auto al sol). Límpialo con un paño húmedo.</p>
+  </section>
+
+  <section class="col-pedir" aria-labelledby="titulo-pedir">
+    <h2 id="titulo-pedir">Cómo pedir</h2>
+    <ol class="col-pasos">
+      <li><b>Elige el tipo</b><span>PLA en stock, o un tipo especial a pedido.</span></li>
+      <li><b>Elige el color</b><span>Anota el código, por ejemplo {{ codigo_ejemplo }}.</span></li>
+      <li><b>Confirma tu pedido</b><span>Indica tipo, código y el juguete que quieres.</span></li>
+    </ol>
+    {% if whatsapp_opciones %}
+    <div class="col-pedir-botones">
+      {% for w in whatsapp_opciones %}
+      <a class="col-btn-wa" href="{{ w.url }}" target="_blank" rel="noopener">{% include "_icono_whatsapp.html" %} Pedir por WhatsApp{% if whatsapp_opciones|length > 1 %} · {{ w.titulo }}{% endif %}</a>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <p class="col-aviso">Los colores en pantalla o impresos pueden variar levemente respecto al filamento real. Las muestras son solo referencia.</p>
+  </section>
+
+</main>
+
+<script>
+  (function () {
+    var botones = document.querySelectorAll(".col-filtro-btn");
+    var items = document.querySelectorAll(".col-tipo, .col-chip");
+    botones.forEach(function (b) {
+      b.addEventListener("click", function () {
+        var f = b.getAttribute("data-filtro");
+        botones.forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+        items.forEach(function (el) { el.hidden = !(f === "todos" || el.getAttribute("data-estado") === f); });
+      });
+    });
+  })();
+</script>
+{% endblock %}

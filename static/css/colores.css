@@ -1,0 +1,193 @@
+/* Página /colores/ — catálogo de colores y tipos de PLA */
+
+.col-pagina {
+  max-width: var(--ancho-contenido);
+  margin: 0 auto;
+  padding: 1rem 1.25rem 3rem;
+}
+.col-migas { margin-bottom: 0.75rem; font-size: 0.9rem; font-weight: 600; }
+
+/* --- Encabezado --- */
+.col-hero h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.1; }
+.col-hero-intro { margin: 0.5rem 0 1rem; color: var(--ink-soft); font-size: 1.05rem; }
+.col-leyenda { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.col-leyenda li { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+
+.col-badge {
+  display: inline-block;
+  padding: 0.15rem 0.7rem;
+  border-radius: 999px;
+  color: #fff;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.col-badge-stock { background: #2E9E5B; }
+.col-badge-pedido { background: #F2762E; }
+
+/* --- Filtro y accesos rápidos --- */
+.col-barra { margin: 1.5rem 0 1rem; display: grid; gap: 0.75rem; }
+.col-filtro { display: inline-flex; gap: 0.35rem; flex-wrap: wrap; }
+.col-filtro-btn {
+  font: inherit; font-weight: 600; font-size: 0.9rem;
+  padding: 0.4rem 1rem;
+  border: 1.5px solid var(--clay); border-radius: 999px;
+  background: #fff; color: var(--ink); cursor: pointer;
+}
+.col-filtro-btn[aria-pressed="true"] { background: var(--teal); border-color: var(--teal); color: #fff; }
+.col-filtro-btn:focus-visible, .col-chip:focus-visible { outline: 3px solid var(--marigold); outline-offset: 2px; }
+
+.col-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.col-chip {
+  --acento: var(--teal);
+  display: inline-flex; flex-direction: column;
+  padding: 0.35rem 0.9rem 0.35rem 0.8rem;
+  background: #fff;
+  border: 1.5px solid color-mix(in srgb, var(--acento) 40%, var(--clay));
+  border-left: 0.4rem solid var(--acento);
+  border-radius: 0.6rem;
+  color: var(--ink); line-height: 1.2;
+}
+.col-chip small { color: var(--ink-soft); font-size: 0.75rem; }
+.col-chip:hover { background: color-mix(in srgb, var(--acento) 10%, #fff); color: var(--ink); }
+.col-chip[hidden], .col-tipo[hidden] { display: none; }
+
+/* --- Cada tipo de PLA --- */
+.col-tipo { --acento: var(--teal); margin-top: 1.75rem; scroll-margin-top: 5rem; }
+.col-cabecera {
+  display: flex; gap: 1.5rem; align-items: center;
+  padding: 1.25rem 1.5rem;
+  background: color-mix(in srgb, var(--acento) 11%, #fff);
+  border-left: 0.5rem solid var(--acento);
+  border-radius: var(--radius);
+}
+.col-cabecera-texto { min-width: 0; }
+.col-cabecera h2 { font-size: 1.7rem; line-height: 1.15; }
+.col-cabecera p { margin: 0.35rem 0 0; }
+.col-lema { color: var(--acento); font-weight: 700; filter: brightness(0.8); }
+
+.col-datos {
+  margin: 0.9rem 0 0; display: grid; gap: 0.6rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.col-datos div { background: #fff; border-radius: 0.6rem; padding: 0.55rem 0.8rem; }
+.col-datos dt { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--acento); filter: brightness(0.85); }
+.col-datos dd { margin: 0.1rem 0 0; font-size: 0.88rem; }
+
+.col-grid {
+  list-style: none; margin: 1rem 0 0; padding: 0;
+  display: grid; gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(8.75rem, 1fr));
+}
+.col-card {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: 0.9rem 0.5rem 0.7rem;
+  background: var(--card-bg);
+  border: 1px solid var(--clay);
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 3px rgba(46, 42, 37, 0.06);
+}
+.col-nombre { margin-top: 0.55rem; font-weight: 600; font-size: 0.92rem; line-height: 1.2; }
+.col-aclaracion { font-size: 0.72rem; font-style: italic; color: var(--ink-soft); }
+.col-codigo { margin-top: auto; padding-top: 0.45rem; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.03em; color: var(--acento); filter: brightness(0.85); }
+
+/* --- Muestra de filamento (disco con agujero) --- */
+.col-disco {
+  --d: 4.5rem;
+  position: relative; flex-shrink: 0;
+  width: var(--d); height: var(--d);
+  border-radius: 50%;
+  background: var(--fondo, #ccc);
+  box-shadow: 0 0.2rem 0.5rem rgba(0, 0, 0, 0.16), inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+}
+.col-disco-grande { --d: 7rem; }
+.col-disco::before {   /* agujero del carrete */
+  content: ""; position: absolute; z-index: 2;
+  top: 50%; left: 50%; width: 24%; height: 24%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%; background: #fff;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.28);
+}
+.col-disco::after {    /* capa de efecto: brillo, partículas… */
+  content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+}
+.fx-silk::after, .fx-metal::after, .fx-galaxy::after, .fx-glow::after {
+  background: radial-gradient(ellipse 60% 40% at 32% 20%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 70%);
+}
+.fx-metal::after {
+  background:
+    radial-gradient(circle at 22% 62%, #fff 0 0.06rem, transparent 0.1rem),
+    radial-gradient(circle at 70% 30%, #fff 0 0.06rem, transparent 0.1rem),
+    radial-gradient(circle at 58% 78%, #fff 0 0.05rem, transparent 0.09rem),
+    radial-gradient(circle at 80% 58%, #fff 0 0.05rem, transparent 0.09rem),
+    radial-gradient(circle at 40% 38%, #fff 0 0.05rem, transparent 0.09rem),
+    radial-gradient(ellipse 60% 40% at 32% 20%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 70%);
+}
+.fx-galaxy::after {
+  background:
+    radial-gradient(circle at 18% 55%, #fff 0 0.07rem, transparent 0.12rem),
+    radial-gradient(circle at 72% 24%, #fff 0 0.08rem, transparent 0.13rem),
+    radial-gradient(circle at 60% 80%, #fff 0 0.06rem, transparent 0.1rem),
+    radial-gradient(circle at 84% 62%, #fff 0 0.06rem, transparent 0.1rem),
+    radial-gradient(circle at 36% 30%, #fff 0 0.05rem, transparent 0.09rem),
+    radial-gradient(circle at 46% 68%, #fff 0 0.05rem, transparent 0.09rem),
+    radial-gradient(ellipse 60% 40% at 32% 20%, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0) 70%);
+}
+.fx-glow { box-shadow: 0 0 1.1rem 0.2rem color-mix(in srgb, #8EE03C 55%, transparent), inset 0 0 0 1px rgba(0, 0, 0, 0.1); }
+.fx-transparente {
+  background: conic-gradient(#cfdde6 25%, #f3f8fb 0 50%, #cfdde6 0 75%, #f3f8fb 0) 0 0 / 0.9rem 0.9rem;
+}
+.fx-marmol {
+  background:
+    linear-gradient(118deg, transparent 34%, #b8bec6 34.6%, transparent 36%, transparent 62%, #cbd0d6 62.5%, transparent 63.6%),
+    linear-gradient(32deg, transparent 48%, #c3c8ce 48.5%, transparent 49.6%),
+    var(--fondo);
+}
+.fx-madera {
+  background: repeating-linear-gradient(180deg, var(--fondo) 0 0.28rem, #A9794A 0.28rem 0.38rem, #D2AA7C 0.38rem 0.55rem);
+}
+
+/* --- Guía y cómo pedir --- */
+.col-guia, .col-pedir {
+  margin-top: 2rem; padding: 1.25rem 1.5rem;
+  background: #fff; border: 1px solid var(--clay); border-radius: var(--radius);
+}
+.col-guia h2, .col-pedir h2 { font-size: 1.4rem; }
+.col-guia p { margin: 0.5rem 0 0; }
+.col-cuidado { color: var(--marigold-dark); }
+
+.col-pasos { list-style: none; margin: 1rem 0; padding: 0; display: grid; gap: 0.75rem; grid-template-columns: repeat(3, minmax(0, 1fr)); counter-reset: paso; }
+.col-pasos li {
+  counter-increment: paso; display: flex; flex-direction: column; gap: 0.15rem;
+  padding: 0.75rem 0.9rem 0.75rem 3rem; position: relative;
+  background: var(--bg); border-radius: 0.7rem;
+}
+.col-pasos li::before {
+  content: counter(paso); position: absolute; left: 0.8rem; top: 0.75rem;
+  width: 1.7rem; height: 1.7rem; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--teal); color: #fff; font-weight: 700;
+}
+.col-pasos span { font-size: 0.88rem; color: var(--ink-soft); }
+
+.col-pedir-botones { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.col-btn-wa {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  padding: 0.6rem 1.1rem; border-radius: 999px;
+  background: #25D366; color: #fff; font-weight: 700;
+}
+.col-btn-wa:hover { background: #1DB954; color: #fff; }
+.col-btn-wa svg { width: 1.3rem; height: 1.3rem; fill: currentColor; }
+.col-aviso { margin: 1rem 0 0; font-size: 0.8rem; color: var(--ink-soft); }
+
+@media (max-width: 760px) {
+  .col-cabecera { flex-direction: column; align-items: flex-start; padding: 1rem; }
+  .col-disco-grande { --d: 5rem; }
+  .col-cabecera h2 { font-size: 1.4rem; }
+  .col-datos, .col-pasos { grid-template-columns: 1fr; }
+  .col-grid { grid-template-columns: repeat(auto-fill, minmax(7.25rem, 1fr)); gap: 0.55rem; }
+}
