@@ -12,7 +12,10 @@ handler404 = 'catalogo.views.error_404'
 
 sitemaps = {"inicio": InicioSitemap, "colores": ColoresSitemap, "categorias": CategoriaSitemap, "productos": ProductoSitemap}
 
+from config.respaldo import descargar_respaldo
+
 urlpatterns = [
+    path("admin/respaldo/", descargar_respaldo, name="respaldo"),
     path('admin/', admin.site.urls),
     path('robots.txt', TemplateView.as_view(template_name='robots.txt', content_type='text/plain',
                                             extra_context={'site_url': settings.SITE_URL})),
