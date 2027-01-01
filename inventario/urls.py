@@ -1,7 +1,7 @@
 from django.contrib.auth.views import LogoutView
 from django.urls import path
 
-from . import views, views_reportes, views_verificacion
+from . import views, views_catalogo, views_reportes, views_verificacion
 
 app_name = "panel"
 
@@ -49,6 +49,13 @@ urlpatterns = [
     path("cotizaciones/", views.cotizaciones_lista, name="cotizaciones"),
     path("cotizaciones/<int:pk>/", views.cotizacion_detalle, name="cotizacion_detalle"),
     path("cotizaciones/<int:pk>/pdf/", views.cotizacion_pdf, name="cotizacion_pdf"),
+
+    path("catalogo/productos/", views_catalogo.productos_lista, name="productos"),
+    path("catalogo/productos/nuevo/", views_catalogo.producto_form, name="producto_nuevo"),
+    path("catalogo/productos/calculo/", views_catalogo.producto_calculo, name="producto_calculo"),
+    path("catalogo/productos/<int:pk>/", views_catalogo.producto_form, name="producto_editar"),
+    path("catalogo/filamentos/", views_catalogo.filamentos, name="filamentos"),
+    path("catalogo/sucursales/", views_catalogo.sucursales, name="sucursales"),
 
     path("usuarios/", views.usuarios, name="usuarios"),
     path("usuarios/<int:pk>/clave/", views.usuario_clave, name="usuario_clave"),

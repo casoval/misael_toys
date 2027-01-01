@@ -1,0 +1,16 @@
+{% extends "panel/base_panel.html" %}
+{% block titulo %}Filamentos{% endblock %}
+{% block contenido %}
+<h1>Catálogo</h1>
+{% include "panel/_catalogo_tabs.html" %}
+<form class="p-card" method="post">{% csrf_token %}
+  <h2>Filamentos</h2>
+  <p class="p-soft">Cada filamento con su costo por kilo. Al cambiar el costo se actualizan los cálculos de todos los juguetes. No se borran: desactívalos. La última fila vacía sirve para añadir uno nuevo.</p>
+  {{ conjunto.management_form }}{{ conjunto.non_form_errors }}
+  <div class="p-scroll"><table class="p-tabla">
+    <thead><tr><th>Nombre</th><th>Costo por kg (Bs.)</th><th>Activo</th></tr></thead>
+    {% for f in conjunto %}<tr>{% for h in f.hidden_fields %}{{ h }}{% endfor %}<td>{{ f.nombre }}{{ f.nombre.errors }}</td><td>{{ f.costo_por_kg }}{{ f.costo_por_kg.errors }}</td><td>{{ f.activo }}{{ f.activo.errors }}</td></tr>{% endfor %}
+  </table></div>
+  <button class="p-btn" type="submit">Guardar cambios</button>
+</form>
+{% endblock %}

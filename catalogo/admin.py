@@ -1,5 +1,7 @@
 from decimal import Decimal, InvalidOperation
 
+from .formsets import OtrosFilamentosFormSet
+
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
@@ -93,6 +95,7 @@ def html_calculo(filamento_id, peso, horas, precio):
 
 class ProductoFilamentoInline(admin.TabularInline):
     model = ProductoFilamento
+    formset = OtrosFilamentosFormSet
     extra = 0
     fields = ("filamento", "precio_manual", "precio_guardado", "ofrecer")
     readonly_fields = ("precio_guardado",)

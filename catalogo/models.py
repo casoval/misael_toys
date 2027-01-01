@@ -358,7 +358,7 @@ class ProductoFilamento(models.Model):
 
     def clean(self):
         super().clean()
-        if self.filamento_id and self.filamento_id == self.producto.filamento_id:
+        if self.filamento_id and self.producto_id and self.filamento_id == self.producto.filamento_id:
             raise ValidationError({"filamento": "Ese ya es el filamento principal del juguete."})
 
     def precio_final(self, config=None):

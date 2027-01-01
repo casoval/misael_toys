@@ -3707,3 +3707,74 @@ class ColorEnVentasTests(ColoresStockTests):
         self.a.direccion = "Av. Camacho 123"
         self.a.save()
         self.assertContains(self.client.get(self.p.get_absolute_url()), "Av. Camacho 123")
+
+
+class AdministrarCatalogoTests(TestCase):
+    def setUp(self):
+        from catalogo.models import Filamento
+        self.jefe = get_user_model().objects.create_superuser("jefe3", "j@x.com", "clave")
+        self.pla = Filamento.objects.create(nombre="PLA", costo_por_kg=90)
+        self.silk = Filamento.objects.create(nombre="Silk", costo_por_kg=140)
+
+    def _datos(self, **extra):
+        d = {"nombre": "Pulpo", "precio": "65", "filamento": self.pla.pk, "peso_gramos": "80", "horas_impresion": "3",
+             "disponible": "on",
+             "fil-TOTAL_FORMS": 1, "fil-INITIAL_FORMS": 0, "fil-MIN_NUM_FORMS": 0, "fil-MAX_NUM_FORMS": 1000,
+             "fil-0-filamento": self.silk.pk, "fil-0-ofrecer": "on",
+             "img-TOTAL_FORMS": 0, "img-INITIAL_FORMS": 0, "img-MIN_NUM_FORMS": 0, "img-MAX_NUM_FORMS": 1000}
+        d.update(extra)
+        return d
+
+    def test_vendedor_no_entra(self):
+        self.client.force_login(get_user_model().objects.create_user("vende", password="x"))
+        for url in ("productos", "producto_nuevo", "filamentos", "sucursales"):
+            self.assertEqual(self.client.get(reverse(f"panel:{url}")).status_code, 403)
+
+    def test_crear_producto_con_otro_filamento(self):
+        from catalogo.models import Producto
+        self.client.force_login(self.jefe)
+        self.assertContains(self.client.get(reverse("panel:producto_nuevo")), "Guardar producto")
+        r = self.client.post(reverse("panel:producto_nuevo"), self._datos())
+        p = Producto.objects.get(nombre="Pulpo")
+        self.assertRedirects(r, reverse("panel:producto_editar", args=[p.pk]))
+        self.assertTrue(p.codigo and p.otros_filamentos.get().filamento == self.silk)
+        self.assertContains(self.client.get(reverse("panel:producto_editar", args=[p.pk])), "Pulpo")
+        self.assertContains(self.client.get(reverse("panel:productos") + "?q=pulpo"), "Pulpo")
+
+    def test_no_repite_el_filamento_principal(self):
+        from catalogo.models import Producto
+        self.client.force_login(self.jefe)
+        r = self.client.post(reverse("panel:producto_nuevo"), self._datos(**{"fil-0-filamento": self.pla.pk}))
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(Producto.objects.exists())
+
+    def test_calculo_en_vivo_del_panel(self):
+        self.client.force_login(self.jefe)
+        r = self.client.get(reverse("panel:producto_calculo"),
+                            {"filamento": self.pla.pk, "peso": "80", "horas": "3", "precio": "35"})
+        self.assertContains(r, "Silk")
+
+    def test_filamentos_y_sucursales(self):
+        from catalogo.models import Filamento
+        from .models import Ubicacion
+        self.client.force_login(self.jefe)
+        u = Ubicacion.objects.create(nombre="Casa")
+        self.client.post(reverse("panel:sucursales"), {
+            "form-TOTAL_FORMS": 1, "form-INITIAL_FORMS": 1, "form-MIN_NUM_FORMS": 0, "form-MAX_NUM_FORMS": 1000,
+            "form-0-id": u.pk, "form-0-nombre": "Casa", "form-0-activa": "on", "form-0-mostrar_en_catalogo": "on",
+            "form-0-nombre_publico": "Sucursal Centro", "form-0-orden": 0})
+        u.refresh_from_db()
+        self.assertTrue(u.mostrar_en_catalogo)
+        self.client.post(reverse("panel:filamentos"), {
+            "form-TOTAL_FORMS": 3, "form-INITIAL_FORMS": 2, "form-MIN_NUM_FORMS": 0, "form-MAX_NUM_FORMS": 1000,
+            "form-0-id": self.pla.pk, "form-0-nombre": "PLA", "form-0-costo_por_kg": "95", "form-0-activo": "on",
+            "form-1-id": self.silk.pk, "form-1-nombre": "Silk", "form-1-costo_por_kg": "140", "form-1-activo": "on",
+            "form-2-id": "", "form-2-nombre": "Matte", "form-2-costo_por_kg": "120", "form-2-activo": "on"})
+        self.assertEqual(Filamento.objects.get(nombre="Matte").costo_por_kg, 120)
+        self.pla.refresh_from_db()
+        self.assertEqual(self.pla.costo_por_kg, 95)
+
+    def test_admin_de_django_con_producto_nuevo_y_filamento_extra(self):
+        from django.urls import reverse as r
+        self.client.force_login(self.jefe)
+        self.assertEqual(self.client.get(r("admin:catalogo_producto_add")).status_code, 200)

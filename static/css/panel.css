@@ -571,3 +571,18 @@ kbd { background: #f0ece2; border: 1px solid #d8d1bf; border-radius: .25rem; pad
 /* Traslado de varios productos: botón «todo» junto a la cantidad */
 .p-todo { margin-left: .3rem; padding: .15rem .45rem; font-size: .75rem; border: 1px solid var(--teal); background: #fff; color: var(--teal-dark); border-radius: 6px; cursor: pointer; }
 .p-todo:hover { background: #eaf6f4; }
+
+/* Administración del catálogo */
+.p-subtabs { display: flex; gap: .4rem; flex-wrap: wrap; margin: 0 0 1rem; }
+.p-subtabs a { padding: .35rem .8rem; border: 1px solid var(--teal); border-radius: 999px; color: var(--teal-dark); background: #fff; font-weight: 600; }
+.p-subtabs a.on { background: var(--teal); color: #fff; }
+.p-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .7rem; }
+.p-campos label { display: flex; flex-direction: column; gap: .2rem; font-size: .88rem; }
+.p-campos label.p-ancho { grid-column: 1 / -1; }
+.p-campos input[type=checkbox] { width: auto; }
+.p-campos .errorlist, .p-tabla .errorlist { color: #c0392b; margin: 0; padding: 0; list-style: none; font-size: .8rem; }
+.p-tabla { width: 100%; border-collapse: collapse; }
+.p-tabla th, .p-tabla td { padding: .35rem .4rem; text-align: left; vertical-align: top; border-bottom: 1px solid #eee; }
+.p-scroll { overflow-x: auto; }
+#calculo-costo { background: #f6fbfa; border: 1px dashed var(--teal); border-radius: .5rem; padding: .6rem .8rem; margin: .6rem 0; }
+#calculo-costo table { font-size: .85rem; }

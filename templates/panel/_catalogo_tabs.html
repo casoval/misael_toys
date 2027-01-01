@@ -1,0 +1,7 @@
+{% with u=request.resolver_match.url_name %}
+<nav class="p-subtabs" aria-label="Administrar catálogo">
+  <a href="{% url 'panel:productos' %}" {% if u == 'productos' or u == 'producto_nuevo' or u == 'producto_editar' %}class="on"{% endif %}>Productos</a>
+  <a href="{% url 'panel:filamentos' %}" {% if u == 'filamentos' %}class="on"{% endif %}>Filamentos</a>
+  <a href="{% url 'panel:sucursales' %}" {% if u == 'sucursales' %}class="on"{% endif %}>Sucursales</a>
+</nav>
+{% endwith %}

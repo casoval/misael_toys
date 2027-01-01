@@ -26,6 +26,7 @@
         <a style="--c:#E0457B" href="{% url 'panel:verificar_stock' %}" {% if u == 'verificar_stock' or u == 'verificaciones' or u == 'verificacion_detalle' %}class="on"{% endif %}>Verificar{% if avisos.verificaciones_vencidas or avisos.verificaciones_por_revisar %} <span class="p-nav-n" title="Verificaciones pendientes">{{ avisos.verificaciones_vencidas|length|add:avisos.verificaciones_por_revisar }}</span>{% endif %}</a>
         {% if user.is_staff %}<a style="--c:#FF6F59" href="{% url 'panel:cotizacion_medida' %}" {% if u == 'cotizacion_medida' %}class="on"{% endif %}>A medida</a>{% endif %}
         <a style="--c:#F0609B" href="{% url 'panel:cotizaciones' %}" {% if u == 'cotizaciones' or u == 'cotizacion_detalle' %}class="on"{% endif %}>Cotizaciones</a>
+        {% if user.is_staff %}<a style="--c:#3FA796" href="{% url 'panel:productos' %}" {% if u == 'productos' or u == 'producto_nuevo' or u == 'producto_editar' or u == 'filamentos' or u == 'sucursales' %}class="on"{% endif %}>Catálogo</a>{% endif %}
         {% if user.is_staff %}<a style="--c:#FFB238;--t:#3a2a00" href="{% url 'panel:usuarios' %}" {% if u == 'usuarios' %}class="on"{% endif %}>Usuarios</a>{% endif %}
       </nav>
       {% endwith %}

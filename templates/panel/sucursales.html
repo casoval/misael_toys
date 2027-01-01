@@ -1,0 +1,16 @@
+{% extends "panel/base_panel.html" %}
+{% block titulo %}Sucursales{% endblock %}
+{% block contenido %}
+<h1>Catálogo</h1>
+{% include "panel/_catalogo_tabs.html" %}
+<form class="p-card" method="post">{% csrf_token %}
+  <h2>Sucursales</h2>
+  <p class="p-soft">Marca «Mostrar en catálogo» para que el público vea cuántas unidades hay en ese lugar. Las que no marques quedan ocultas. La última fila vacía sirve para añadir uno nuevo.</p>
+  {{ conjunto.management_form }}{{ conjunto.non_form_errors }}
+  <div class="p-scroll"><table class="p-tabla">
+    <thead><tr><th>Nombre interno</th><th>Activa</th><th>Mostrar en catálogo</th><th>Nombre público</th><th>Dirección pública</th><th>Orden</th></tr></thead>
+    {% for f in conjunto %}<tr>{% for h in f.hidden_fields %}{{ h }}{% endfor %}<td>{{ f.nombre }}{{ f.nombre.errors }}</td><td>{{ f.activa }}{{ f.activa.errors }}</td><td>{{ f.mostrar_en_catalogo }}{{ f.mostrar_en_catalogo.errors }}</td><td>{{ f.nombre_publico }}{{ f.nombre_publico.errors }}</td><td>{{ f.direccion }}{{ f.direccion.errors }}</td><td>{{ f.orden }}{{ f.orden.errors }}</td></tr>{% endfor %}
+  </table></div>
+  <button class="p-btn" type="submit">Guardar cambios</button>
+</form>
+{% endblock %}
