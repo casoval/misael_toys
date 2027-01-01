@@ -8,6 +8,7 @@ from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from .colores import agregar, recortar
 from .models import (
     Cotizacion, CotizacionItem, CotizacionItemPersonalizado, FotoItemPersonalizado, LoteStock, MovimientoStock,
     ReglaDescuento, Stock, Venta, VentaItem, VerificacionStock,
@@ -144,7 +145,7 @@ def _stock_bloqueado(producto, ubicacion):
 
 @transaction.atomic
 def mover_stock(producto, ubicacion, delta, tipo, usuario=None, nota="", venta=None, permitir_negativo=False, lote=None,
-                anula_lote=None):
+                anula_lote=None, detalle=None):
     """Suma/resta stock en una ubicación y deja el rastro en el historial.
     Solo las ventas y las anulaciones pueden dejar el stock en negativo (`permitir_negativo`)."""
     if delta == 0:
@@ -161,20 +162,23 @@ def mover_stock(producto, ubicacion, delta, tipo, usuario=None, nota="", venta=N
     antes = stock.cantidad
     stock.cantidad += delta
     stock.save(update_fields=["cantidad"])
-    return MovimientoStock.objects.create(
+    detalle = [tuple(d) for d in (detalle or [])]
+    registrado = recortar(stock, detalle) if delta < 0 else (agregar(producto, ubicacion, detalle, usuario) if delta > 0 else [])
+    movimiento = MovimientoStock.objects.create(
         producto=producto, ubicacion=ubicacion, cantidad=delta, tipo=tipo,
         usuario=usuario, nota=nota, venta=venta, lote=lote, anula_lote=anula_lote,
-        antes=antes, despues=stock.cantidad,
+        antes=antes, despues=stock.cantidad, detalle=registrado,
     )
+    return movimiento
 
 
-def registrar_ingreso(producto, ubicacion, cantidad, usuario, nota="", lote=None):
+def registrar_ingreso(producto, ubicacion, cantidad, usuario, nota="", lote=None, detalle=None):
     """Primer ingreso en un lugar = 'cantidad inicial'; los siguientes = 'ingreso'."""
     if cantidad <= 0:
         raise ErrorNegocio("La cantidad debe ser mayor que 0.")
     es_inicial = not MovimientoStock.objects.filter(producto=producto, ubicacion=ubicacion).exists()
     tipo = MovimientoStock.INICIAL if es_inicial else MovimientoStock.INGRESO
-    return mover_stock(producto, ubicacion, cantidad, tipo, usuario, nota, lote=lote)
+    return mover_stock(producto, ubicacion, cantidad, tipo, usuario, nota, lote=lote, detalle=detalle)
 
 
 @transaction.atomic
@@ -203,10 +207,10 @@ def trasladar_varios(items, origen, destino, usuario, nota=""):
                                     requiere_verificacion=True)
     base = f"Traslado #{lote.pk}"
     for producto, cantidad in sorted(juntos.items(), key=lambda x: x[0].nombre.lower()):
-        mover_stock(producto, origen, -cantidad, MovimientoStock.TRASLADO, usuario,
+        salida = mover_stock(producto, origen, -cantidad, MovimientoStock.TRASLADO, usuario,
                     f"{base}: a {destino.nombre}. {nota}".strip(), lote=lote)
         mover_stock(producto, destino, cantidad, MovimientoStock.TRASLADO, usuario,
-                    f"{base}: desde {origen.nombre}. {nota}".strip(), lote=lote)
+                    f"{base}: desde {origen.nombre}. {nota}".strip(), lote=lote, detalle=salida.detalle)  # el color viaja
     lote.aplicados = 2 * len(juntos)
     lote.save(update_fields=["aplicados"])
     return lote
@@ -262,7 +266,7 @@ def repartir_total(pesos, total):
 
 
 @transaction.atomic
-def carga_masiva(cambios, modo, usuario, nota="", origen=None, requiere_verificacion=None):
+def carga_masiva(cambios, modo, usuario, nota="", origen=None, requiere_verificacion=None, filamento_color=None):
     """Carga de stock de muchos productos a la vez.
 
     `cambios`: lista de (producto, ubicacion, cantidad).
@@ -300,7 +304,10 @@ def carga_masiva(cambios, modo, usuario, nota="", origen=None, requiere_verifica
                 else:
                     raise
         else:
-            registrar_ingreso(producto, ubicacion, cantidad, usuario, f"{etiqueta} #{lote.pk}. {nota}".strip(), lote=lote)
+            det = [(filamento_color[0].pk if filamento_color[0] else None, filamento_color[1], cantidad)] \
+                if filamento_color and (filamento_color[0] or filamento_color[1]) else None
+            registrar_ingreso(producto, ubicacion, cantidad, usuario, f"{etiqueta} #{lote.pk}. {nota}".strip(),
+                              lote=lote, detalle=det)
             aplicados += 1
     lote.aplicados, lote.sin_cambio = aplicados, sin_cambio
     lote.save(update_fields=["aplicados", "sin_cambio"])
@@ -343,7 +350,8 @@ def anular_lote(lote, usuario, motivo=""):
     negativos = []
     for m in lote.movimientos.select_related("producto", "ubicacion").order_by("-id"):
         rev = mover_stock(m.producto, m.ubicacion, -m.cantidad, MovimientoStock.ANULACION_LOTE, usuario,
-                          f"Anulación entrada #{lote.pk}.{sufijo}", permitir_negativo=True, anula_lote=lote)
+                          f"Anulación entrada #{lote.pk}.{sufijo}", permitir_negativo=True, anula_lote=lote,
+                          detalle=m.detalle)
         if rev.despues < 0 and (rev.antes or 0) >= 0:
             negativos.append(rev)
     for v in VerificacionStock.objects.filter(lote_ajuste=lote):
@@ -384,15 +392,17 @@ def registrar_venta(vendedor, items, cliente="", observaciones="", aplicar_regla
             # mismo lugar, la segunda fila ya ve lo que descontó la primera.
             antes = _stock_bloqueado(it["producto"], ub).cantidad
             faltante = max(0, it["cantidad"] - max(antes, 0))
+        fil, color = it.get("filamento"), it.get("color", "")
         VentaItem.objects.create(
-            venta=venta, producto=it["producto"], ubicacion=ub, cantidad=it["cantidad"],
+            venta=venta, producto=it["producto"], ubicacion=ub, cantidad=it["cantidad"], filamento=fil, color=color,
             faltante=faltante, precio_lista=_q(it["producto"].precio),
             precio_unitario=_q(it["precio_unitario"]), descuento=calc["descuento"],
         )
         if ub is not None:
             nota = f"Venta #{venta.pk}" + (f" (sin stock suficiente: faltaban {faltante})" if faltante else "")
             mover_stock(it["producto"], ub, -it["cantidad"], MovimientoStock.VENTA,
-                        vendedor, nota, venta=venta, permitir_negativo=True)
+                        vendedor, nota, venta=venta, permitir_negativo=True,
+                        detalle=[(fil.pk if fil else None, color, it["cantidad"])] if (fil or color) else None)
     return venta
 
 
@@ -401,11 +411,15 @@ def anular_venta(venta, usuario, motivo=""):
     venta = Venta.objects.select_for_update().get(pk=venta.pk)
     if venta.anulada:
         raise ErrorNegocio("Esta venta ya está anulada.")
+    salidas = {}
+    for mv in MovimientoStock.objects.filter(venta=venta, tipo=MovimientoStock.VENTA).order_by("id"):
+        salidas.setdefault((mv.producto_id, mv.ubicacion_id), []).append(mv.detalle)
     for it in venta.items.select_related("producto", "ubicacion"):
         if it.ubicacion is None:
             continue
+        previo = salidas.get((it.producto_id, it.ubicacion_id), [])
         mover_stock(it.producto, it.ubicacion, it.cantidad, MovimientoStock.ANULACION,
-                    usuario, f"Anulación venta #{venta.pk}", venta=venta)
+                    usuario, f"Anulación venta #{venta.pk}", venta=venta, detalle=previo.pop(0) if previo else None)
     venta.anulada = True
     venta.anulada_por = usuario
     venta.anulada_en = timezone.now()
@@ -432,7 +446,7 @@ def crear_cotizacion(creador, items, cliente="", observaciones="", validez_dias=
     for it in items:
         CotizacionItem.objects.create(
             cotizacion=cot, producto=it["producto"], cantidad=it["cantidad"],
-            precio_unitario=_q(it["precio_unitario"]),
+            precio_unitario=_q(it["precio_unitario"]), filamento=it.get("filamento"), color=it.get("color", ""),
         )
     return cot
 

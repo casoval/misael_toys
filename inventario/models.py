@@ -21,6 +21,14 @@ class Ubicacion(models.Model):
     nombre = models.CharField(max_length=80, unique=True)
     orden = models.PositiveIntegerField(default=0)
     activa = models.BooleanField(default=True)
+    direccion = models.CharField("Dirección pública", max_length=200, blank=True)
+    mostrar_en_catalogo = models.BooleanField(
+        "Mostrar en catálogo", default=False,
+        help_text="El público verá cuántas unidades hay en este lugar.",
+    )
+    nombre_publico = models.CharField(
+        "Nombre público", max_length=80, blank=True, help_text="Vacío = se usa el nombre normal.",
+    )
 
     class Meta:
         verbose_name = "Ubicación"
@@ -80,6 +88,23 @@ class Stock(models.Model):
 
     def __str__(self):
         return f"{self.producto} @ {self.ubicacion}: {self.cantidad}"
+
+
+class StockColor(models.Model):
+    """Cuántas de las unidades de un lugar son de cierto filamento y/o color."""
+
+    producto = models.ForeignKey(Producto, on_delete=models.CASCADE, related_name="detalle_colores")
+    ubicacion = models.ForeignKey(Ubicacion, on_delete=models.CASCADE, related_name="+")
+    filamento = models.ForeignKey("catalogo.Filamento", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    color = models.CharField("Código de color", max_length=10, blank=True)
+    cantidad = models.PositiveIntegerField()
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    actualizado = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Stock por color"
+        verbose_name_plural = "Stock por color"
+        ordering = ["ubicacion", "color", "id"]
 
 
 class LoteStock(models.Model):
@@ -211,6 +236,8 @@ class MovimientoStock(models.Model):
     tipo = models.CharField(max_length=16, choices=TIPOS)
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     nota = models.CharField(max_length=250, blank=True)
+    detalle = models.JSONField("Filamento y color", default=list, blank=True,
+                               help_text="[[filamento, color, unidades]] que salieron o entraron con este movimiento")
     venta = models.ForeignKey("Venta", null=True, blank=True, on_delete=models.SET_NULL, related_name="movimientos")
     lote = models.ForeignKey(LoteStock, null=True, blank=True, on_delete=models.SET_NULL, related_name="movimientos")
     # Los movimientos que DESHACEN una entrada anulada apuntan aquí (no a `lote`), así la entrada original
@@ -341,6 +368,16 @@ class VentaItem(models.Model):
     faltante = models.PositiveIntegerField(
         default=0, help_text="Unidades que se vendieron aunque no había stock registrado suficiente")
     precio_lista = models.DecimalField(**DINERO, help_text="Precio del catálogo al momento de vender")
+    filamento = models.ForeignKey("catalogo.Filamento", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    color = models.CharField("Código de color", max_length=10, blank=True)
+
+    @property
+    def variante(self):
+        from .colores import NOMBRES
+
+        partes = [self.filamento.nombre if self.filamento_id else "", NOMBRES.get(self.color, self.color)]
+        return " · ".join(p for p in partes if p)
+
     precio_unitario = models.DecimalField(**DINERO, help_text="Precio realmente cobrado")
     descuento = models.DecimalField(
         **DINERO, default=Decimal("0"),
@@ -422,6 +459,16 @@ class CotizacionItem(models.Model):
     producto = models.ForeignKey(Producto, on_delete=models.PROTECT, related_name="+")
     cantidad = models.PositiveIntegerField()
     precio_unitario = models.DecimalField(**DINERO)
+    filamento = models.ForeignKey("catalogo.Filamento", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    color = models.CharField("Código de color", max_length=10, blank=True)
+
+    @property
+    def variante(self):
+        from .colores import NOMBRES
+
+        partes = [self.filamento.nombre if self.filamento_id else "", NOMBRES.get(self.color, self.color)]
+        return " · ".join(p for p in partes if p)
+
 
     @property
     def subtotal(self):

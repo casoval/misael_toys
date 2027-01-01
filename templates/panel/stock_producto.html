@@ -28,6 +28,8 @@
     <p class="p-soft">La primera vez en un lugar queda como «cantidad inicial».</p>
     <label>Lugar <select name="ubicacion" required>{% for u in ubicaciones %}<option value="{{ u.pk }}">{{ u.nombre }}</option>{% endfor %}</select></label>
     <label>Cantidad <input type="number" name="cantidad" min="1" inputmode="numeric" required></label>
+    <label>Filamento (opcional) <select name="filamento"><option value="">—</option>{% for f in filamentos %}<option value="{{ f.pk }}">{{ f.nombre }}</option>{% endfor %}</select></label>
+    <label>Color (opcional) <select name="color"><option value="">—</option>{% for tipo, lista in opciones_color %}<optgroup label="{{ tipo }}">{% for codigo, nombre in lista %}<option value="{{ codigo }}">{{ nombre }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
     <label>Nota (opcional) <input type="text" name="nota" maxlength="250"></label>
     <button class="p-btn" type="submit">Agregar</button>
   </form>
@@ -48,6 +50,16 @@
     <button class="p-btn p-btn-sec" type="submit">Corregir</button>
   </form>
 </div>
+<form class="p-card" method="post" action="{% url 'panel:stock_color' producto.pk %}">{% csrf_token %}
+  <h2>Colores y filamentos</h2>
+  <p class="p-soft">Indica cuántas de las unidades que ya tienes son de cada color. No suma ni resta stock. Para quitar un detalle, guarda 0.</p>
+  {% for f, nombre in detalle %}<div class="p-linea"><span>{{ f.ubicacion.nombre }}<small class="p-soft">{% if f.usuario %} · {{ f.usuario.username }}{% endif %}</small></span><span>{{ nombre }}</span><b>{{ f.cantidad }}</b></div>{% empty %}<p class="p-soft">Sin detalle todavía.</p>{% endfor %}
+  <label>Lugar <select name="ubicacion" required>{% for u in ubicaciones %}<option value="{{ u.pk }}">{{ u.nombre }}</option>{% endfor %}</select></label>
+    <label>Filamento (opcional) <select name="filamento"><option value="">—</option>{% for f in filamentos %}<option value="{{ f.pk }}">{{ f.nombre }}</option>{% endfor %}</select></label>
+    <label>Color (opcional) <select name="color"><option value="">—</option>{% for tipo, lista in opciones_color %}<optgroup label="{{ tipo }}">{% for codigo, nombre in lista %}<option value="{{ codigo }}">{{ nombre }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+  <label>Cantidad <input type="number" name="cantidad" min="0" inputmode="numeric" required></label>
+  <button class="p-btn" type="submit">Guardar detalle</button>
+</form>
 {% endif %}
 
 <div class="p-card">

@@ -1,8 +1,9 @@
 """Lectura de las filas de producto que llegan del formulario de venta/cotización."""
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from catalogo.models import Filamento, Producto
+from catalogo.models import Filamento, Producto, ProductoFilamento
 
+from .colores import NOMBRES
 from .models import FotoItemPersonalizado, Ubicacion
 
 
@@ -35,6 +36,8 @@ def leer_lineas(post, con_ubicacion, estricto=True, ubicaciones_permitidas=None)
     ubicaciones = post.getlist("ubicacion")
     cantidades = post.getlist("cantidad")
     precios = post.getlist("precio")
+    fils, colors = post.getlist("filamento"), post.getlist("color")
+    filamentos = Filamento.objects.filter(activo=True).in_bulk([int(f) for f in fils if f.isdigit()])
 
     prods = Producto.objects.select_related("categoria").in_bulk([int(p) for p in productos if p.isdigit()])
     ubs = Ubicacion.objects.filter(activa=True).in_bulk([int(u) for u in ubicaciones if u.isdigit()])
@@ -46,7 +49,10 @@ def leer_lineas(post, con_ubicacion, estricto=True, ubicaciones_permitidas=None)
         cant_txt = cantidades[i] if i < len(cantidades) else ""
         precio_txt = precios[i] if i < len(precios) else ""
         ub_txt = ubicaciones[i] if i < len(ubicaciones) else ""
-        previas.append({"producto": pid, "ubicacion": ub_txt, "cantidad": cant_txt, "precio": precio_txt})
+        fil_txt = fils[i] if i < len(fils) else ""
+        color = colors[i] if i < len(colors) else ""
+        previas.append({"producto": pid, "ubicacion": ub_txt, "cantidad": cant_txt, "precio": precio_txt,
+                        "filamento": fil_txt, "color": color})
         n = len(previas)
 
         producto = prods.get(int(pid)) if pid.isdigit() else None
@@ -64,6 +70,15 @@ def leer_lineas(post, con_ubicacion, estricto=True, ubicaciones_permitidas=None)
                 continue
         else:
             precio = producto.precio.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+            if fil_txt.isdigit() and int(fil_txt) != producto.filamento_id:
+                op = ProductoFilamento.objects.filter(producto=producto, filamento_id=int(fil_txt)).first()
+                propio = op.precio_final() if op else None
+                if propio is not None:
+                    precio = propio.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        filamento = filamentos.get(int(fil_txt)) if fil_txt.isdigit() else None
+        if (fil_txt and filamento is None) or (color and color not in NOMBRES):
+            errores.append(f"Fila {n} ({producto.nombre}): el filamento o el color elegido no es válido.")
+            continue
         ubicacion = None
         if con_ubicacion and ub_txt.strip():
             # Vacío = "no descontar de ningún lugar" (válido). Si viene un lugar, debe existir.
@@ -75,7 +90,8 @@ def leer_lineas(post, con_ubicacion, estricto=True, ubicaciones_permitidas=None)
                 errores.append(f"Fila {n} ({producto.nombre}): no puedes vender desde {ubicacion.nombre}; "
                                "esa ubicación no está asignada a tu usuario (solo la ves como referencia).")
                 continue
-        lineas.append({"producto": producto, "ubicacion": ubicacion, "cantidad": cantidad, "precio_unitario": precio})
+        lineas.append({"producto": producto, "ubicacion": ubicacion, "cantidad": cantidad, "precio_unitario": precio,
+                       "filamento": filamento, "color": color})
     return lineas, (errores if estricto else []), previas
 
 

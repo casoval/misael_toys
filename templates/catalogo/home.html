@@ -104,6 +104,16 @@
         <button type="submit" class="btn-filtrar">Aplicar</button>
       </div>
 
+      {% if sucursales %}
+      <div class="filtro-grupo">
+        <div class="filtro-titulo">Disponibilidad</div>
+        <label class="filtro-opcion"><input type="checkbox" name="disponible" value="1" {% if disponible_actual %}checked{% endif %}> Disponible ahora</label>
+        <label class="filtro-opcion">Sucursal
+          <select name="sucursal"><option value="">Todas</option>{% for u in sucursales %}<option value="{{ u.pk }}" {% if u.pk|stringformat:"s" == sucursal_actual %}selected{% endif %}>{{ u.nombre_publico|default:u.nombre }}</option>{% endfor %}</select>
+        </label>
+      </div>
+      {% endif %}
+
       {% for atributo in atributos %}
       <div class="filtro-grupo">
         <div class="filtro-titulo">{{ atributo.nombre }}</div>

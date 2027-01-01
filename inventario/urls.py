@@ -31,6 +31,7 @@ urlpatterns = [
     path("producto/<int:pk>/", views.stock_producto, name="stock_producto"),
     path("producto/<int:pk>/ingreso/", views.stock_ingreso, name="stock_ingreso"),
     path("producto/<int:pk>/traslado/", views.stock_traslado, name="stock_traslado"),
+    path("producto/<int:pk>/color/", views.stock_color, name="stock_color"),
     path("producto/<int:pk>/ajuste/", views.stock_ajuste, name="stock_ajuste"),
 
     path("calcular/", views.calcular, name="calcular"),

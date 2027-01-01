@@ -16,6 +16,8 @@
       <label class="p-check"><input type="radio" name="modo" value="sumar" {% if modo == "sumar" %}checked{% endif %}> <span><b>Sumar</b> al stock actual (llegó mercadería / se fabricó)</span></label>
       <label class="p-check"><input type="radio" name="modo" value="fijar" {% if modo == "fijar" %}checked{% endif %}> <span><b>Fijar</b> la cantidad real (conteo físico)</span></label>
     </div>
+    <label>Filamento al sumar (opcional) <select name="filamento"><option value="">—</option>{% for f in filamentos %}<option value="{{ f.pk }}">{{ f.nombre }}</option>{% endfor %}</select></label>
+    <label>Color al sumar (opcional) <select name="color"><option value="">—</option>{% for tipo, lista in opciones_color %}<optgroup label="{{ tipo }}">{% for codigo, nombre in lista %}<option value="{{ codigo }}">{{ nombre }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
     <label class="p-carga-nota">Nota (opcional) <input type="text" name="nota" maxlength="200" value="{{ nota }}" placeholder="Ej: lote de octubre / inventario inicial"></label>
   </div>
 

@@ -9,6 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Count, DecimalField, ExpressionWrapper, F, Prefetch, Q, Sum
 from django.db.models.functions import Lower
 from django.http import HttpResponse, JsonResponse
@@ -17,13 +18,13 @@ from django.views.decorators.http import require_POST
 
 from catalogo.models import Atributo, Categoria, ConfiguracionSitio, Filamento, Producto, ValorAtributo
 
-from . import servicios
+from . import colores, servicios
 from . import verificaciones as ver
 from . import catalogo_pdf
 from .fotos import foto_panel, poner_fotos
 from .lineas import leer_costeo, leer_decimal, leer_lineas, leer_piezas_a_medida
 from .models import (
-    Cotizacion, CotizacionItem, CotizacionItemPersonalizado, FotoItemPersonalizado, LoteStock, MovimientoStock, PerfilVendedor, Stock, Ubicacion, Venta, VentaItem, VerificacionLote,
+    Cotizacion, CotizacionItem, CotizacionItemPersonalizado, FotoItemPersonalizado, LoteStock, MovimientoStock, PerfilVendedor, Stock, StockColor, Ubicacion, Venta, VentaItem, VerificacionLote,
     ids_ubicaciones_propias,
 )
 from .pdf import generar_pdf_cotizacion, generar_pdf_lote, generar_pdf_recibo
@@ -192,6 +193,9 @@ def stock_producto(request, pk):
         "total_general": sum(l["cantidad"] for l in lugares),
         "por_cubrir": sum(-l["cantidad"] for l in mios if l["cantidad"] < 0),
         "ventas_recientes": ventas_recientes, "movimientos": movimientos,
+        "filamentos": Filamento.objects.filter(activo=True), "opciones_color": colores.OPCIONES,
+        "detalle": [(f, colores.etiqueta(f)) for f in
+                    StockColor.objects.filter(producto=producto).select_related("ubicacion", "filamento")],
     })
 
 
@@ -230,7 +234,7 @@ def stock_carga(request):
         if not errores:
             try:
                 cambios.sort(key=lambda c: (c[0].nombre.lower(), c[1].orden))
-                lote = servicios.carga_masiva(cambios, modo, request.user, nota)
+                lote = servicios.carga_masiva(cambios, modo, request.user, nota, filamento_color=_filamento_color(request))
                 aplicados, sin_cambio = lote.aplicados, lote.sin_cambio
                 n_prod = len({c[0].pk for c in cambios})
                 texto = (f"Lote #{lote.pk} guardado: se actualizaron {aplicados} cantidad{'es' if aplicados != 1 else ''} "
@@ -258,6 +262,7 @@ def stock_carga(request):
                         "valor": escritos.get(f"c_{p.pk}_{u.pk}", "")} for u in ubicaciones],
         })
     return render(request, "panel/stock_carga.html", {
+        "filamentos": Filamento.objects.filter(activo=True), "opciones_color": colores.OPCIONES,
         "filas": filas, "ubicaciones": ubicaciones, "modo": modo, "nota": nota, "errores": errores,
         "hay_repetidos": bool(repetidos), "n_repetidos": sum(1 for f in filas if f["repetido"]),
         "categorias": Categoria.objects.filter(productos__isnull=False).distinct().order_by("orden", "nombre"),
@@ -497,6 +502,27 @@ def movimientos_lista(request):
 
 
 @solo_admin
+def _filamento_color(request):
+    pk = request.POST.get("filamento", "")
+    filamento = Filamento.objects.filter(pk=int(pk)).first() if pk.isdecimal() else None
+    return filamento, request.POST.get("color", "")
+
+
+@solo_admin
+@require_POST
+def stock_color(request, pk):
+    producto = get_object_or_404(Producto, pk=pk)
+    ub, cant = _ubicacion(request.POST.get("ubicacion")), _entero(request.POST.get("cantidad"))
+    try:
+        if ub is None or cant is None:
+            raise ErrorNegocio("Elige el lugar y escribe una cantidad válida.")
+        colores.fijar_detalle(producto, ub, *_filamento_color(request), cant, usuario=request.user)
+        messages.success(request, "Detalle guardado. El total no cambió.")
+    except ErrorNegocio as e:
+        messages.error(request, str(e))
+    return redirect("panel:stock_producto", pk=pk)
+
+
 @require_POST
 def stock_ingreso(request, pk):
     producto = get_object_or_404(Producto, pk=pk)
@@ -507,8 +533,10 @@ def stock_ingreso(request, pk):
         if cant <= 0:
             raise ErrorNegocio("La cantidad debe ser mayor que 0.")
         # Cada ingreso queda como una «entrada» (lote de 1 producto): se puede revisar e imprimir en PDF.
+        filamento, color = _filamento_color(request)
         lote = servicios.carga_masiva([(producto, ub, cant)], "sumar", request.user,
-                                      request.POST.get("nota", "").strip(), origen="Ingreso")
+                                      request.POST.get("nota", "").strip(), origen="Ingreso",
+                                      filamento_color=(filamento, color))
         messages.success(request, f"Se agregaron {cant} unidades en {ub.nombre}. Entrada #{lote.pk}: "
                                   "aquí puedes verificarla e imprimirla en PDF.")
         return redirect("panel:lote_detalle", pk=lote.pk)
@@ -629,7 +657,8 @@ def _datos_productos(request):
     ubicaciones del usuario; `otras` el de las demás (solo referencia)."""
     ubicaciones, propias = _lugares_con_propias(request)
     ids = {u.pk for u in ubicaciones}
-    productos = Producto.objects.prefetch_related("stocks", "imagenes", "atributos").order_by("nombre")
+    productos = Producto.objects.prefetch_related("stocks", "imagenes", "atributos", "otros_filamentos").order_by("nombre")
+    config = ConfiguracionSitio.get()
     datos = []
     for p in productos:
         stock = {str(u.pk): 0 for u in ubicaciones}
@@ -642,6 +671,8 @@ def _datos_productos(request):
                       "total": sum(c for k, c in stock.items() if int(k) in propias),
                       "otras": sum(c for k, c in stock.items() if int(k) not in propias),
                       "foto": foto_panel(p),
+                      "precios": {str(op.filamento_id): str(pf.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+                                  for op in p.otros_filamentos.all() if (pf := op.precio_final(config)) is not None},
                       "categoria": str(p.categoria_id or ""), "valores": [v.pk for v in p.atributos.all()],
                       "codigo": p.codigo or ""})
     return datos, ubicaciones, propias
@@ -655,6 +686,7 @@ def _contexto_formulario(request, tipo, previas=None, errores=None):
         "ubicaciones_json": [{"id": u.pk, "nombre": u.nombre, "propia": u.pk in propias} for u in ubicaciones],
         "hay_otras": any(u.pk not in propias for u in ubicaciones),
         "filas_json": previas or [],
+        "filamentos": Filamento.objects.filter(activo=True), "opciones_color": colores.OPCIONES,
         "errores": errores or [],
         "post": request.POST if request.method == "POST" else {},
         **_filtros_panel(),

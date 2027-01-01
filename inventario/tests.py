@@ -3579,3 +3579,131 @@ class TrasladoDeVariosProductosTests(Base):
         self.assertContains(self.client.get(reverse("panel:lotes")), reverse("panel:stock_traslado_varios"))
         js = (Path(settings.BASE_DIR) / "static" / "js" / "panel_traslado.js").read_text(encoding="utf-8")
         self.assertIn("data-traslado", js)
+
+
+class DisponibilidadPublicaTests(TestCase):
+    def setUp(self):
+        from catalogo.models import Producto
+        from .models import Stock, Ubicacion
+        self.p = Producto.objects.create(nombre="Dino", precio=35)
+        self.tienda = Ubicacion.objects.create(nombre="T1", nombre_publico="Sucursal Centro", mostrar_en_catalogo=True)
+        deposito = Ubicacion.objects.create(nombre="Deposito secreto")
+        self.s = Stock.objects.create(producto=self.p, ubicacion=self.tienda, cantidad=5)
+        Stock.objects.create(producto=self.p, ubicacion=deposito, cantidad=40)
+
+    def test_solo_muestra_lugares_publicos(self):
+        r = self.client.get(self.p.get_absolute_url())
+        self.assertContains(r, "Sucursal Centro: <b>5</b> unidades")
+        self.assertNotContains(r, "Deposito secreto")
+        self.assertContains(self.client.get("/"), "Disponible: 5")
+
+    def test_negativo_se_muestra_a_pedido(self):
+        self.s.cantidad = -2
+        self.s.save()
+        r = self.client.get(self.p.get_absolute_url())
+        self.assertContains(r, "Sin unidades por ahora")
+        self.assertContains(r, "schema.org/BackOrder")
+        self.assertContains(self.client.get("/"), "A pedido")
+
+
+class ColoresStockTests(TestCase):
+    def setUp(self):
+        from catalogo.models import Producto
+        from .models import Stock, Ubicacion
+        self.jefe = get_user_model().objects.create_superuser("jefe2", "j@x.com", "clave")
+        self.p = Producto.objects.create(nombre="Dino", precio=35)
+        self.a = Ubicacion.objects.create(nombre="A1", mostrar_en_catalogo=True)
+        self.b = Ubicacion.objects.create(nombre="B1")
+        Stock.objects.create(producto=self.p, ubicacion=self.a, cantidad=5)
+        self.client.force_login(self.jefe)
+
+    def _detalle(self, lugar):
+        from .models import StockColor
+        return sum(f.cantidad for f in StockColor.objects.filter(producto=self.p, ubicacion=lugar))
+
+    def _poner(self, cantidad):
+        return self.client.post(reverse("panel:stock_color", args=[self.p.pk]),
+                                {"ubicacion": self.a.pk, "color": "PLA-13", "cantidad": cantidad})
+
+    def test_detalle_no_cambia_total_ni_lo_supera(self):
+        self._poner(9)
+        self.assertEqual(self._detalle(self.a), 0)
+        self._poner(2)
+        self.assertEqual(self._detalle(self.a), 2)
+        self.assertContains(self.client.get(self.p.get_absolute_url()), "Rojo: 2")
+        self.assertContains(self.client.get(reverse("panel:stock_producto", args=[self.p.pk])), "Guardar detalle")
+
+    def test_salidas_y_traslados_cuidan_el_detalle(self):
+        from . import servicios
+        self._poner(2)
+        servicios.trasladar(self.p, self.a, self.b, 3, self.jefe)  # salen las sin detalle
+        self.assertEqual(self._detalle(self.a), 2)
+        servicios.trasladar(self.p, self.a, self.b, 1, self.jefe)  # ya sale una roja
+        self.assertEqual((self._detalle(self.a), self._detalle(self.b)), (1, 1))
+
+    def test_ingreso_con_color(self):
+        self.client.post(reverse("panel:stock_ingreso", args=[self.p.pk]),
+                         {"ubicacion": self.a.pk, "cantidad": 3, "color": "PLA-02"})
+        self.assertEqual(self._detalle(self.a), 3)
+
+    def test_filtro_disponible(self):
+        from catalogo.models import Producto
+        Producto.objects.create(nombre="Zorro", precio=10)
+        r = self.client.get("/?disponible=1")
+        self.assertContains(r, "Dino")
+        self.assertNotContains(r, "Zorro")
+
+
+class ColorEnVentasTests(ColoresStockTests):
+    def _linea(self, **extra):
+        return {"producto": self.p, "ubicacion": self.a, "cantidad": 2, "precio_unitario": 35, **extra}
+
+    def test_venta_con_color_descuenta_ese_color_y_la_anulacion_lo_devuelve(self):
+        from . import servicios
+        self._poner(3)
+        v = servicios.registrar_venta(self.jefe, [self._linea(color="PLA-13")])
+        self.assertEqual(self._detalle(self.a), 1)
+        self.assertEqual(v.items.get().variante, "Rojo")
+        servicios.anular_venta(v, self.jefe)
+        self.assertEqual(self._detalle(self.a), 3)
+
+    def test_venta_sin_color_no_toca_el_detalle_si_alcanzan_las_sin_detalle(self):
+        from . import servicios
+        self._poner(3)
+        servicios.registrar_venta(self.jefe, [self._linea()])
+        self.assertEqual(self._detalle(self.a), 3)
+
+    def test_anular_entrada_con_color_quita_ese_color(self):
+        from . import servicios
+        r = self.client.post(reverse("panel:stock_ingreso", args=[self.p.pk]),
+                             {"ubicacion": self.a.pk, "cantidad": 2, "color": "PLA-02"})
+        self.assertEqual(self._detalle(self.a), 2)
+        from .models import LoteStock
+        servicios.anular_lote(LoteStock.objects.latest("id"), self.jefe)
+        self.assertEqual(self._detalle(self.a), 0)
+
+    def test_traslado_y_su_anulacion_llevan_y_traen_el_color(self):
+        from . import servicios
+        self._poner(5)
+        lote = servicios.trasladar_varios([(self.p, 4)], self.a, self.b, self.jefe)
+        self.assertEqual((self._detalle(self.a), self._detalle(self.b)), (1, 4))
+        servicios.anular_lote(lote, self.jefe)
+        self.assertEqual((self._detalle(self.a), self._detalle(self.b)), (5, 0))
+
+    def test_formulario_de_venta_y_cotizacion_con_filamento_y_color(self):
+        from catalogo.models import Filamento, ProductoFilamento
+        silk = Filamento.objects.create(nombre="Silk", costo_por_kg=140)
+        ProductoFilamento.objects.create(producto=self.p, filamento=silk, precio_manual=50)
+        datos = {"producto": self.p.pk, "ubicacion": self.a.pk, "cantidad": 1, "precio": "", "filamento": silk.pk, "color": "SLK-01"}
+        self.client.post(reverse("panel:cotizacion_nueva"), datos)
+        from .models import CotizacionItem
+        it = CotizacionItem.objects.get()
+        self.assertEqual((it.precio_unitario, it.variante.startswith("Silk")), (50, True))
+        r = self.client.get(reverse("panel:cotizacion_detalle", args=[it.cotizacion_id]))
+        self.assertContains(r, "Silk")
+        self.assertEqual(self.client.get(reverse("panel:cotizacion_pdf", args=[it.cotizacion_id])).status_code, 200)
+
+    def test_direccion_publica(self):
+        self.a.direccion = "Av. Camacho 123"
+        self.a.save()
+        self.assertContains(self.client.get(self.p.get_absolute_url()), "Av. Camacho 123")

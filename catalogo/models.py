@@ -1,5 +1,8 @@
 import re
 
+from decimal import Decimal
+from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import IntegrityError, models, transaction
 from django.utils.text import slugify
 from django.urls import reverse
@@ -330,6 +333,49 @@ class Producto(models.Model):
             self.peso_gramos, self.horas_impresion, self.filamento.costo_por_kg
         )
         return d["costo"], d["precio_sugerido"]
+
+
+class ProductoFilamento(models.Model):
+    """Otro filamento en el que también se ofrece un mismo juguete."""
+
+    producto = models.ForeignKey(Producto, on_delete=models.CASCADE, related_name="otros_filamentos")
+    filamento = models.ForeignKey(Filamento, on_delete=models.CASCADE, related_name="+")
+    precio_manual = models.DecimalField(
+        "Precio manual (Bs.)", max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+        help_text="Vacío = se calcula solo",
+    )
+    ofrecer = models.BooleanField("Mostrar al público", default=True)
+
+    class Meta:
+        verbose_name = "Otro filamento"
+        verbose_name_plural = "Otros filamentos de este juguete"
+        ordering = ["filamento__nombre"]
+        constraints = [models.UniqueConstraint(fields=["producto", "filamento"], name="filamento_unico_por_producto")]
+
+    def __str__(self):
+        return self.filamento.nombre
+
+    def clean(self):
+        super().clean()
+        if self.filamento_id and self.filamento_id == self.producto.filamento_id:
+            raise ValidationError({"filamento": "Ese ya es el filamento principal del juguete."})
+
+    def precio_final(self, config=None):
+        """El precio manual; si no hay, precio principal + diferencia de sugeridos. None si faltan datos."""
+        if self.precio_manual is not None:
+            return self.precio_manual
+        p = self.producto
+        if not (p.precio and p.peso_gramos and p.filamento):
+            return None
+        config = config or ConfiguracionSitio.get()
+        if config.tasa_fallas_pct >= 100 or config.margen_ganancia_pct >= 100:
+            return None
+        horas = p.horas_impresion or 0  # la máquina cuesta igual: se cancela en la diferencia
+        nuevo = config.desglose_costo(p.peso_gramos, horas, self.filamento.costo_por_kg)["precio_sugerido"]
+        base = config.desglose_costo(p.peso_gramos, horas, p.filamento.costo_por_kg)["precio_sugerido"]
+        final = p.precio + nuevo - base
+        return final if final > 0 else None
 
 
 class LikeProducto(models.Model):

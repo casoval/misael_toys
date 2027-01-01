@@ -299,6 +299,10 @@ def _esc(texto):
     return (texto or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _variante(item):
+    return f" <font size=\"7\">({_esc(item.variante)})</font>" if getattr(item, "variante", "") else ""
+
+
 def _nombre_con_codigo(producto):
     """Nombre del producto con su código al lado, pequeño y en gris (discreto pero a la vista)."""
     codigo = f' <font size="7.5" color="#8F8778">&nbsp;{_esc(producto.codigo)}</font>' if producto.codigo else ""
@@ -481,7 +485,7 @@ def generar_pdf_cotizacion(cot):
             fila = [str(n)]
             if con_fotos:
                 fila.append(Image(BytesIO(fotos.get(it.producto_id) or marcador), width=FOTO_MM * mm, height=FOTO_MM * mm))
-            fila += [Paragraph(_nombre_con_codigo(it.producto), st["normal"]), str(it.cantidad),
+            fila += [Paragraph(_nombre_con_codigo(it.producto) + _variante(it), st["normal"]), str(it.cantidad),
                      _bs(it.precio_unitario), _bs(it.subtotal)]
             filas.append(fila)
         if con_fotos:
@@ -549,7 +553,7 @@ def generar_pdf_recibo(venta):
         fila = [str(n), str(it.cantidad), it.producto.codigo or "—"]
         if con_fotos:
             fila.append(_imagen_fila(fotos, marcador, it.producto_id))
-        filas.append(fila + [Paragraph(_esc(it.producto.nombre), st["normal"]), _bs(it.precio_unitario), _bs(it.subtotal)])
+        filas.append(fila + [Paragraph(_esc(it.producto.nombre) + _variante(it), st["normal"]), _bs(it.precio_unitario), _bs(it.subtotal)])
     if con_fotos:
         tabla = _tabla_items(filas, [9 * mm, 14 * mm, 17 * mm, 11 * mm, 56 * mm, 30 * mm, 32 * mm])
         tabla.setStyle(TableStyle([("ALIGN", (0, 0), (1, -1), "CENTER"), ("ALIGN", (2, 0), (2, -1), "LEFT"),

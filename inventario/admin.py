@@ -7,8 +7,8 @@ from .models import (
 
 @admin.register(Ubicacion)
 class UbicacionAdmin(admin.ModelAdmin):
-    list_display = ("nombre", "orden", "activa")
-    list_editable = ("orden", "activa")
+    list_display = ("nombre", "orden", "activa", "mostrar_en_catalogo", "nombre_publico", "direccion")
+    list_editable = ("orden", "activa", "mostrar_en_catalogo", "nombre_publico", "direccion")
 
 
 @admin.register(PerfilVendedor)

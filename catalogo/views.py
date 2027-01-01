@@ -8,6 +8,7 @@ from django.views.decorators.http import require_POST
 
 from django.http import Http404
 
+from .disponibilidad import anotar_disponibilidad
 from .models import Categoria, Atributo, Producto, ConfiguracionSitio, LikeProducto
 from . import seo
 from .colores import COLORES_FILAMENTO
@@ -48,6 +49,15 @@ def _productos_filtrados(request):
         productos = productos.filter(
             Q(nombre__icontains=q) | Q(descripcion__icontains=q) | Q(codigo__icontains=q)
         )
+
+    # Disponibilidad y sucursal (solo lugares publicados)
+    sucursal = request.GET.get("sucursal", "")
+    if sucursal.isdecimal() or request.GET.get("disponible") == "1":
+        from inventario.models import Stock
+        hay = Stock.objects.filter(cantidad__gt=0, ubicacion__activa=True, ubicacion__mostrar_en_catalogo=True)
+        if sucursal.isdecimal():
+            hay = hay.filter(ubicacion_id=int(sucursal))
+        productos = productos.filter(pk__in=hay.values("producto_id"))
 
     # Categoría
     categoria_slug = request.GET.get("categoria", "").strip()
@@ -106,7 +116,14 @@ def _contexto_filtros(request):
         + (1 if (precio_min_actual or precio_max_actual) else 0)
         + len(valores_seleccionados)
     )
+    from inventario.models import Ubicacion
+    sucursal_actual = request.GET.get("sucursal", "")
+    disponible_actual = request.GET.get("disponible") == "1"
+    filtros_activos_count += bool(sucursal_actual) + disponible_actual
     return {
+        "sucursales": Ubicacion.objects.filter(activa=True, mostrar_en_catalogo=True),
+        "sucursal_actual": sucursal_actual,
+        "disponible_actual": disponible_actual,
         "categorias": categorias,
         "atributos": atributos,
         "valores_seleccionados": valores_seleccionados,
@@ -140,6 +157,8 @@ def _vista_catalogo(request, categoria_pagina=None):
     paginator = Paginator(productos_qs, PRODUCTOS_POR_PAGINA)
     numero_pagina = request.GET.get("page", 1)
     pagina = paginator.get_page(numero_pagina)
+    pagina.object_list = list(pagina.object_list)
+    anotar_disponibilidad(pagina.object_list)
 
     # Querystring actual sin 'page', para armar los links de paginación
     params = request.GET.copy()
@@ -209,6 +228,7 @@ def producto_detalle(request, slug):
         slug=slug, disponible=True,
     )
     config = ConfiguracionSitio.get()
+    anotar_disponibilidad([producto])
 
     # Un botón por cada WhatsApp configurado (1 o 2)
     # El código viaja en el mensaje: quien atiende el WhatsApp sabe exactamente de qué producto se trata
@@ -219,6 +239,16 @@ def producto_detalle(request, slug):
         for w in config.whatsapps
     ]
     whatsapp_url = whatsapp_opciones[0]["url"] if whatsapp_opciones else None
+
+    # Otros filamentos ofrecidos para este mismo juguete (solo los que tienen precio)
+    acabados = []
+    for op in producto.otros_filamentos.filter(ofrecer=True, filamento__activo=True).select_related("filamento"):
+        precio = op.precio_final()
+        if precio is None or op.filamento_id == producto.filamento_id:
+            continue
+        texto = quote(config.mensaje_whatsapp_base.format(producto=f"{nombre_msg} en {op.filamento.nombre}"))
+        url = f"https://wa.me/{config.whatsapps[0]['numero']}?text={texto}" if config.whatsapps else None
+        acabados.append({"nombre": op.filamento.nombre, "precio": precio, "url": url})
 
     relacionados = []
     if producto.categoria:
@@ -237,6 +267,7 @@ def producto_detalle(request, slug):
         "whatsapp_url": whatsapp_url,
         "whatsapp_opciones": whatsapp_opciones,
         "relacionados": relacionados,
+        "acabados": acabados,
         "ya_dio_like": ya_dio_like,
         "seo": seo.seo_producto(producto, config),
         "colores_filamento": COLORES_FILAMENTO,

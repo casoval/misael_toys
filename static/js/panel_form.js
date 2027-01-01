@@ -213,6 +213,10 @@
       pintarFoto(fila);
       avisoFila(fila);
     });
+    fila.querySelector("[name=filamento]").addEventListener("change", (e) => {
+      const p = porId[selProd.value];
+      if (p) fila.querySelector("[name=precio]").value = (p.precios && p.precios[e.target.value]) || p.precio;
+    });
     fila.addEventListener("input", () => avisoFila(fila));
     fila.addEventListener("change", () => avisoFila(fila));
     fila.querySelector(".p-quitar").addEventListener("click", () => {
@@ -225,6 +229,8 @@
       pintarUbicaciones(fila, datos.ubicacion);
       fila.querySelector("[name=cantidad]").value = datos.cantidad;
       fila.querySelector("[name=precio]").value = datos.precio;
+      fila.querySelector("[name=filamento]").value = datos.filamento || "";
+      fila.querySelector("[name=color]").value = datos.color || "";
       pintarFoto(fila);
     } else {
       pintarUbicaciones(fila);

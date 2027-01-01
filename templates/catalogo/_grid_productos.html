@@ -33,6 +33,9 @@
       <div class="tarjeta-nombre">{{ producto.nombre }}</div>
       {% if producto.descripcion_corta %}<div class="tarjeta-desc">{{ producto.descripcion_corta }}</div>{% endif %}
       {% if producto.medidas_resumen %}<div class="tarjeta-medidas">📏 {{ producto.medidas_resumen }}</div>{% endif %}
+      {% if producto.disponibilidad %}
+      <div class="tarjeta-medidas">{% if producto.disponibilidad.total %}✅ Disponible: {{ producto.disponibilidad.total }}{% else %}🛠 A pedido{% endif %}</div>
+      {% endif %}
       <div class="tarjeta-pie">
         <div class="tarjeta-precio">Bs. {{ producto.precio|floatformat:'-2' }}</div>
         {% if producto.codigo %}<span class="tarjeta-codigo" title="Código del producto">{{ producto.codigo }}</span>{% endif %}

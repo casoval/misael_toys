@@ -161,7 +161,10 @@ def seo_producto(producto, config):
             "url": url,
             "priceCurrency": "BOB",
             "price": _precio(producto.precio),
-            "availability": "https://schema.org/InStock",
+            "availability": "https://schema.org/" + (
+                "BackOrder" if getattr(producto, "disponibilidad", None) and not producto.disponibilidad["total"]
+                else "InStock"
+            ),
             "itemCondition": "https://schema.org/NewCondition",
             "seller": {"@type": "Organization", "name": tienda},
         },

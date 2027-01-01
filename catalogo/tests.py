@@ -420,3 +420,66 @@ class CatalogoDeColoresTests(TestCase):
         for clase in (".col-grid", ".col-card", ".col-disco", ".fx-silk", ".fx-glow", ".fx-transparente"):
             self.assertIn(clase, colores)
         self.assertIn(".franja-colores", (base / "style.css").read_text(encoding="utf-8"))
+
+
+class CalculoEnVivoAdminTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from .models import ConfiguracionSitio, Filamento
+        c = ConfiguracionSitio.get()
+        c.tasa_fallas_pct, c.margen_ganancia_pct = 10, 50
+        c.save()
+        self.pla = Filamento.objects.create(nombre="PLA", costo_por_kg=90)
+        Filamento.objects.create(nombre="PLA Silk", costo_por_kg=140)
+        self.client.force_login(User.objects.create_superuser("jefe", "j@x.com", "clave"))
+
+    def test_calcula_sin_guardar_el_producto(self):
+        from django.urls import reverse
+        from .models import Producto
+        r = self.client.get(reverse("admin:catalogo_producto_calculo_costo"),
+                            {"filamento": self.pla.pk, "peso": "80", "horas": "3", "precio": "35"})
+        self.assertContains(r, "Bs. 43.89")
+        self.assertFalse(Producto.objects.exists())
+
+    def test_datos_incompletos_o_raros_no_fallan(self):
+        from django.urls import reverse
+        r = self.client.get(reverse("admin:catalogo_producto_calculo_costo"),
+                            {"filamento": "abc", "peso": "NaN", "horas": ""})
+        self.assertContains(r, "Completa filamento")
+
+    def test_formulario_nuevo_carga_el_calculo(self):
+        from django.urls import reverse
+        r = self.client.get(reverse("admin:catalogo_producto_add"))
+        self.assertContains(r, 'id="calculo-costo"')
+        self.assertContains(r, "js/admin_costo.js")
+
+
+class OtrosFilamentosTests(TestCase):
+    def setUp(self):
+        from .models import ConfiguracionSitio, Filamento, Producto, ProductoFilamento
+        c = ConfiguracionSitio.get()
+        c.tasa_fallas_pct, c.margen_ganancia_pct = 10, 50
+        c.save()
+        pla = Filamento.objects.create(nombre="PLA", costo_por_kg=90)
+        silk = Filamento.objects.create(nombre="PLA Silk", costo_por_kg=140)
+        self.p = Producto.objects.create(nombre="Dino", precio=35, peso_gramos=80, filamento=pla)
+        self.op = ProductoFilamento.objects.create(producto=self.p, filamento=silk)
+
+    def test_precio_calculado_y_manual(self):
+        from decimal import Decimal
+        self.assertEqual(self.op.precio_final(), Decimal("43.89"))
+        self.op.precio_manual = Decimal("50")
+        self.assertEqual(self.op.precio_final(), Decimal("50"))
+
+    def test_se_muestra_solo_si_se_ofrece(self):
+        self.assertContains(self.client.get(self.p.get_absolute_url()), "PLA Silk")
+        self.op.ofrecer = False
+        self.op.save()
+        self.assertNotContains(self.client.get(self.p.get_absolute_url()), "PLA Silk")
+
+    def test_admin_del_juguete_abre(self):
+        from django.contrib.auth.models import User
+        from django.urls import reverse
+        self.client.force_login(User.objects.create_superuser("jefe", "j@x.com", "clave"))
+        r = self.client.get(reverse("admin:catalogo_producto_change", args=[self.p.pk]))
+        self.assertContains(r, "Otros filamentos de este juguete")

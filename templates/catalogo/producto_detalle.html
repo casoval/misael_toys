@@ -48,6 +48,33 @@
         {% include "catalogo/_boton_like.html" %}
       </div>
 
+      {% with d=producto.disponibilidad %}
+      {% if d %}
+      <div class="detalle-medidas">
+        {% if d.total %}
+        <div class="detalle-medidas-titulo">✅ Disponible ahora</div>
+        {% for l in d.lugares %}
+        <p>{{ l.nombre }}: <b>{{ l.cantidad }}</b> unidad{{ l.cantidad|pluralize:"es" }}{% if l.direccion %}<br><small>{{ l.direccion }}</small>{% endif %}{% if l.colores %}<br><small>{{ l.colores|join:", " }}</small>{% endif %}</p>
+        {% endfor %}
+        <p class="medidas-nota">Confirma la disponibilidad por WhatsApp.</p>
+        {% else %}
+        <div class="detalle-medidas-titulo">🛠 Sin unidades por ahora</div>
+        <p>Puedes hacer tu pedido y lo imprimimos para ti.</p>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% endwith %}
+
+      {% if acabados %}
+      <div class="detalle-medidas">
+        <div class="detalle-medidas-titulo">También a pedido en</div>
+        {% for a in acabados %}
+        <p><b>{{ a.nombre }}</b>: Bs. {{ a.precio|floatformat:'-2' }}
+          {% if a.url %}· <a href="{{ a.url }}" target="_blank" rel="noopener">Pedir por WhatsApp</a>{% endif %}</p>
+        {% endfor %}
+      </div>
+      {% endif %}
+
       {% if producto.atributos.all %}
       <div class="detalle-atributos">
         {% for valor in producto.atributos.all %}

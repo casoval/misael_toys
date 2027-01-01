@@ -51,6 +51,8 @@
     <button type="button" class="p-quitar" title="Quitar" aria-label="Quitar fila">✕</button>
     <label class="f-cant">Cantidad <input type="number" name="cantidad" min="1" value="1" inputmode="numeric"></label>
     {% if tipo == "venta" %}<label class="f-ubic">De dónde sale <select name="ubicacion"></select></label>{% endif %}
+    <label class="f-fil">Filamento <select name="filamento"><option value="">—</option>{% for f in filamentos %}<option value="{{ f.pk }}">{{ f.nombre }}</option>{% endfor %}</select></label>
+    <label class="f-color">Color <select name="color"><option value="">—</option>{% for tipo, lista in opciones_color %}<optgroup label="{{ tipo }}">{% for codigo, nombre in lista %}<option value="{{ codigo }}">{{ nombre }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
     <label class="f-precio">Precio c/u (Bs.) <input type="text" name="precio" inputmode="numeric"></label>
     <small class="f-aviso"></small>
   </div>

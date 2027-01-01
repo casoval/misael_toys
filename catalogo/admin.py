@@ -1,7 +1,12 @@
+from decimal import Decimal, InvalidOperation
+
 from django.contrib import admin
-from django.utils.html import format_html
+from django.core.exceptions import PermissionDenied
+from django.http import HttpResponse
+from django.urls import path, reverse
+from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
-from .models import Categoria, Atributo, ValorAtributo, Producto, ImagenProducto, ConfiguracionSitio, Filamento
+from .models import Categoria, Atributo, ValorAtributo, Producto, ImagenProducto, ConfiguracionSitio, Filamento, ProductoFilamento
 
 
 @admin.register(Categoria)
@@ -43,6 +48,61 @@ class ImagenProductoInline(admin.TabularInline):
     extra = 1
 
 
+def _numero(texto):
+    """Número positivo escrito en el formulario (acepta coma), o None."""
+    try:
+        valor = Decimal(str(texto or "").strip().replace(",", "."))
+    except InvalidOperation:
+        return None
+    return valor if valor.is_finite() and 0 < valor < 1_000_000 else None
+
+
+def html_calculo(filamento_id, peso, horas, precio):
+    """Costo, precio sugerido y precio con cada filamento. Solo lee, no guarda nada."""
+    filamento_id = str(filamento_id or "")
+    filamento = Filamento.objects.filter(pk=int(filamento_id)).first() if filamento_id.isdecimal() else None
+    peso, horas, precio = _numero(peso), _numero(horas), _numero(precio)
+    if not (filamento and peso and horas):
+        return mark_safe("<span>Completa filamento, peso y horas de impresión para ver el cálculo.</span>")
+
+    config = ConfiguracionSitio.get()
+    if config.tasa_fallas_pct >= 100 or config.margen_ganancia_pct >= 100:
+        return mark_safe("<span>Las fallas y el margen deben ser menores que 100 % (Configuración del sitio).</span>")
+
+    base = config.desglose_costo(peso, horas, filamento.costo_por_kg)
+    resumen = format_html(
+        "<p>Costo estimado: <b>Bs. {}</b> | Precio sugerido: <b>Bs. {}</b></p>",
+        base["costo"], base["precio_sugerido"],
+    )
+
+    filas = []
+    for otro in Filamento.objects.filter(activo=True).exclude(pk=filamento.pk):
+        d = config.desglose_costo(peso, horas, otro.costo_por_kg)
+        final = precio + d["precio_sugerido"] - base["precio_sugerido"] if precio else None
+        filas.append((otro.nombre, d["costo"], d["precio_sugerido"],
+                      f"Bs. {final:.2f}" if final is not None else "Escribe el precio final"))
+    if not filas:
+        return resumen
+
+    return resumen + format_html(
+        "<table><thead><tr><th>Otro filamento</th><th>Costo</th><th>Sugerido</th>"
+        "<th>Según tu precio final</th></tr></thead><tbody>{}</tbody></table>",
+        format_html_join("", "<tr><td>{}</td><td>Bs. {}</td><td>Bs. {}</td><td>{}</td></tr>", filas),
+    )
+
+
+class ProductoFilamentoInline(admin.TabularInline):
+    model = ProductoFilamento
+    extra = 0
+    fields = ("filamento", "precio_manual", "precio_guardado", "ofrecer")
+    readonly_fields = ("precio_guardado",)
+
+    @admin.display(description="Precio que se aplica")
+    def precio_guardado(self, obj):
+        final = obj.precio_final() if obj.pk else None
+        return f"Bs. {final:.2f}" if final is not None else "—"
+
+
 @admin.register(Producto)
 class ProductoAdmin(admin.ModelAdmin):
     list_display = (
@@ -56,11 +116,11 @@ class ProductoAdmin(admin.ModelAdmin):
     search_fields = ("nombre", "codigo", "descripcion")
     prepopulated_fields = {"slug": ("nombre",)}
     filter_horizontal = ("atributos",)
-    inlines = [ImagenProductoInline]
+    inlines = [ProductoFilamentoInline, ImagenProductoInline]
     readonly_fields = ("precio_sugerido_detalle",)
     fieldsets = (
         (None, {
-            "fields": ("nombre", "codigo", "slug", "categoria", "precio")
+            "fields": ("nombre", "codigo", "slug", "categoria")
         }),
         ("Descripción", {
             "fields": ("descripcion_corta", "descripcion")
@@ -74,10 +134,10 @@ class ProductoAdmin(admin.ModelAdmin):
             "fields": ("atributos",),
             "description": "Selecciona los valores que aplican a este producto (ej. Material: PLA, Color: Azul)."
         }),
-        ("Cálculo de costos (uso interno, no se muestra al público)", {
-            "fields": ("filamento", "peso_gramos", "horas_impresion", "precio_sugerido_detalle"),
-            "description": "Completa estos datos y abajo verás un precio sugerido de referencia. "
-                            "El precio real que ve el cliente sigue siendo el campo 'precio' de arriba.",
+        ("Costo y precio final", {
+            "fields": ("filamento", "peso_gramos", "horas_impresion", "precio_sugerido_detalle", "precio"),
+            "description": "El cálculo cambia mientras escribes y es solo interno. "
+                            "El cliente ve únicamente el campo 'precio'.",
         }),
         ("Visibilidad", {
             "fields": ("disponible", "destacado", "recomendado_por_terapeutas", "orden")
@@ -125,17 +185,25 @@ class ProductoAdmin(admin.ModelAdmin):
 
     @admin.display(description="Costo y precio sugerido (calculado)")
     def precio_sugerido_detalle(self, obj):
-        costo, sugerido = obj.calcular_costo_y_precio_sugerido()
-        if costo is None:
-            return mark_safe(
-                "<span style='color:#999'>Completa filamento, peso y horas de impresión "
-                "para ver el cálculo.</span>"
-            )
         return format_html(
-            "Costo estimado: <b>Bs. {}</b> &nbsp;|&nbsp; Precio sugerido (con margen configurado): "
-            "<b>Bs. {}</b>",
-            costo, sugerido,
+            '<div id="calculo-costo" data-url="{}" aria-live="polite">{}</div>',
+            reverse("admin:catalogo_producto_calculo_costo"),
+            html_calculo(obj.filamento_id, obj.peso_gramos, obj.horas_impresion, obj.precio),
         )
+
+    def get_urls(self):
+        propias = [path("calculo-costo/", self.admin_site.admin_view(self.calculo_costo),
+                        name="catalogo_producto_calculo_costo")]
+        return propias + super().get_urls()
+
+    def calculo_costo(self, request):
+        if not (self.has_add_permission(request) or self.has_view_permission(request)):
+            raise PermissionDenied
+        g = request.GET
+        return HttpResponse(html_calculo(g.get("filamento"), g.get("peso"), g.get("horas"), g.get("precio")))
+
+    class Media:
+        js = ("js/admin_costo.js",)
 
 
 @admin.register(ConfiguracionSitio)
