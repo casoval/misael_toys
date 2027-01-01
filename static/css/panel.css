@@ -591,6 +591,13 @@ kbd { background: #f0ece2; border: 1px solid #d8d1bf; border-radius: .25rem; pad
 .pc-barra input[type=search] { flex: 1 1 14rem; min-width: 0; }
 .pc-barra select { flex: 0 1 12rem; }
 .pc-barra .p-btn-nuevo { margin-left: auto; }
+.pc-mas { margin-top: .6rem; border-top: 1px solid var(--clay); padding-top: .5rem; }
+.pc-mas summary { cursor: pointer; font-weight: 700; color: var(--teal-dark); padding: .2rem 0; }
+.pc-n { display: inline-grid; place-items: center; min-width: 1.3rem; height: 1.3rem; padding: 0 .3rem; border-radius: 999px; background: var(--teal); color: #fff; font-size: .72rem; }
+.pc-campos { margin-top: .4rem; }
+.pc-acciones { display: flex; gap: .5rem; margin-top: .6rem; }
+.pc-stock { font-weight: 600; }
+.pc-stock.sin { color: #c0392b; }
 .pc-cuenta { color: var(--ink-soft); font-size: .85rem; margin: .4rem .1rem; }
 .pc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .8rem; margin: .6rem 0 1.5rem; }
 .pc-card { position: relative; display: flex; flex-direction: column; background: var(--card-bg); border: 1px solid var(--clay); border-radius: var(--radius);

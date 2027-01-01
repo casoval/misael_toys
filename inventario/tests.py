@@ -3824,3 +3824,48 @@ class FilasDeFilamentosTests(AdministrarCatalogoTests):
         datos = self._datos(**{"fil-TOTAL_FORMS": 3, "fil-1-filamento": matte.pk, "fil-1-ofrecer": "on", "fil-2-filamento": "", "fil-2-ofrecer": "on"})
         self.client.post(reverse("panel:producto_nuevo"), datos)
         self.assertEqual(Producto.objects.get(nombre="Pulpo").otros_filamentos.count(), 2)
+
+
+class OrdenarYFiltrarProductosTests(TestCase):
+    def setUp(self):
+        from catalogo.models import Categoria, Filamento, Producto, ProductoFilamento
+        self.jefe = get_user_model().objects.create_superuser("jefe4", "j@x.com", "clave")
+        self.pla = Filamento.objects.create(nombre="PLA", costo_por_kg=90)
+        self.silk = Filamento.objects.create(nombre="Silk", costo_por_kg=140)
+        from .models import Stock, Ubicacion
+        self.client.force_login(self.jefe)
+        cat = Categoria.objects.create(nombre="Frutas")
+        self.a = Producto.objects.create(nombre="Anillo", precio=10, filamento=self.pla, peso_gramos=10, horas_impresion=1, categoria=cat)
+        self.b = Producto.objects.create(nombre="Barco", precio=50, destacado=True)
+        self.c = Producto.objects.create(nombre="Carro", precio=30, disponible=False, filamento=self.pla)
+        ProductoFilamento.objects.create(producto=self.a, filamento=self.silk)
+        Stock.objects.create(producto=self.a, ubicacion=Ubicacion.objects.create(nombre="T"), cantidad=7)
+
+    def _nombres(self, **params):
+        r = self.client.get(reverse("panel:productos"), params)
+        self.assertEqual(r.status_code, 200)
+        return [p.nombre for p in r.context["productos"]]
+
+    def test_ordenes(self):
+        self.assertEqual(self._nombres(orden="precio_desc"), ["Barco", "Carro", "Anillo"])
+        self.assertEqual(self._nombres(orden="precio"), ["Anillo", "Carro", "Barco"])
+        self.assertEqual(self._nombres(orden="nombre_desc"), ["Carro", "Barco", "Anillo"])
+        self.assertEqual(self._nombres(orden="stock_desc")[0], "Anillo")
+        self.assertEqual(self._nombres(orden="inventado"), ["Anillo", "Barco", "Carro"])
+
+    def test_filtros(self):
+        self.assertEqual(self._nombres(estado="ocultos"), ["Carro"])
+        self.assertEqual(self._nombres(destacado="1"), ["Barco"])
+        self.assertEqual(self._nombres(pmin="20", pmax="40"), ["Carro"])
+        self.assertEqual(self._nombres(stock="con"), ["Anillo"])
+        self.assertEqual(self._nombres(stock="sin"), ["Barco", "Carro"])
+        self.assertEqual(self._nombres(otros="si"), ["Anillo"])
+        self.assertEqual(self._nombres(categoria=self.a.categoria_id), ["Anillo"])
+        self.assertEqual(self._nombres(categoria="ninguna"), ["Barco", "Carro"])
+        self.assertEqual(self._nombres(filamento="ninguno"), ["Barco"])
+        self.assertEqual(self._nombres(completo="no"), ["Barco", "Carro"])
+        self.assertEqual(self._nombres(foto="sin"), ["Anillo", "Barco", "Carro"])
+        self.assertEqual(self._nombres(q="barc", stock="sin"), ["Barco"])
+
+    def test_valores_raros_no_rompen(self):
+        self.assertEqual(len(self._nombres(pmin="abc", pmax="NaN", categoria="x", filamento="zz")), 3)

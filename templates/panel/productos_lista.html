@@ -3,21 +3,66 @@
 {% block contenido %}
 <h1>Catálogo</h1>
 {% include "panel/_catalogo_tabs.html" %}
-<form class="p-card pc-barra" method="get">
-  <input type="search" name="q" value="{{ q }}" placeholder="Buscar por nombre o código">
-  <select name="categoria" aria-label="Categoría" onchange="this.form.submit()">
-    <option value="">Todas las categorías</option>
-    {% for c in categorias %}<option value="{{ c.pk }}" {% if c.pk|stringformat:"s" == categoria_actual %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
-  </select>
-  <select name="estado" aria-label="Estado" onchange="this.form.submit()">
-    <option value="">Visibles y ocultos</option>
-    <option value="visibles" {% if estado == "visibles" %}selected{% endif %}>Solo visibles</option>
-    <option value="ocultos" {% if estado == "ocultos" %}selected{% endif %}>Solo ocultos</option>
-  </select>
-  <button class="p-btn p-btn-sec" type="submit">Buscar</button>
-  <a class="p-btn p-btn-nuevo" href="{% url 'panel:producto_nuevo' %}">+ Nuevo producto</a>
+<form class="p-card pc-filtros" method="get" id="pc-form">
+  <div class="pc-barra">
+    <input type="search" name="q" value="{{ q }}" placeholder="Buscar por nombre o código" aria-label="Buscar">
+    <select name="orden" aria-label="Ordenar por" onchange="this.form.submit()">
+      {% for clave, texto in ordenes %}<option value="{{ clave }}" {% if clave == orden %}selected{% endif %}>{{ texto }}</option>{% endfor %}
+    </select>
+    <button class="p-btn p-btn-sec" type="submit">Buscar</button>
+    <a class="p-btn p-btn-nuevo" href="{% url 'panel:producto_nuevo' %}">+ Nuevo producto</a>
+  </div>
+
+  <details class="pc-mas" {% if n_filtros %}open{% endif %}>
+    <summary>Filtros{% if n_filtros %} <span class="pc-n">{{ n_filtros }}</span>{% endif %}</summary>
+    <div class="p-campos pc-campos">
+      <label>Categoría
+        <select name="categoria">
+          <option value="">Todas</option>
+          <option value="ninguna" {% if f.categoria == "ninguna" %}selected{% endif %}>Sin categoría</option>
+          {% for c in categorias %}<option value="{{ c.pk }}" {% if c.pk|stringformat:"s" == f.categoria %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
+        </select></label>
+      <label>Estado
+        <select name="estado">
+          <option value="">Visibles y ocultos</option>
+          <option value="visibles" {% if f.estado == "visibles" %}selected{% endif %}>Solo visibles</option>
+          <option value="ocultos" {% if f.estado == "ocultos" %}selected{% endif %}>Solo ocultos</option>
+        </select></label>
+      <label>Filamento principal
+        <select name="filamento">
+          <option value="">Todos</option>
+          <option value="ninguno" {% if f.filamento == "ninguno" %}selected{% endif %}>Sin filamento</option>
+          {% for fi in filamentos %}<option value="{{ fi.pk }}" {% if fi.pk|stringformat:"s" == f.filamento %}selected{% endif %}>{{ fi.nombre }}</option>{% endfor %}
+        </select></label>
+      <label>Stock
+        <select name="stock">
+          <option value="">Con o sin stock</option>
+          <option value="con" {% if f.stock == "con" %}selected{% endif %}>Con stock</option>
+          <option value="sin" {% if f.stock == "sin" %}selected{% endif %}>Sin stock (o negativo)</option>
+        </select></label>
+      <label>Precio desde (Bs.)<input type="number" name="pmin" value="{{ f.pmin }}" min="0" step="any" inputmode="decimal"></label>
+      <label>Precio hasta (Bs.)<input type="number" name="pmax" value="{{ f.pmax }}" min="0" step="any" inputmode="decimal"></label>
+      <label>Otros filamentos
+        <select name="otros">
+          <option value="">Da igual</option>
+          <option value="si" {% if f.otros == "si" %}selected{% endif %}>Ofrece otros filamentos</option>
+          <option value="no" {% if f.otros == "no" %}selected{% endif %}>Solo el principal</option>
+        </select></label>
+      <label>Fotos
+        <select name="foto">
+          <option value="">Con o sin foto</option>
+          <option value="sin" {% if f.foto == "sin" %}selected{% endif %}>Sin foto</option>
+        </select></label>
+      <label class="p-check"><input type="checkbox" name="destacado" value="1" {% if f.destacado %}checked{% endif %}> Solo destacados</label>
+      <label class="p-check"><input type="checkbox" name="completo" value="no" {% if f.completo %}checked{% endif %}> Faltan datos de costo (filamento, peso u horas)</label>
+    </div>
+    <div class="pc-acciones">
+      <button class="p-btn" type="submit">Aplicar filtros</button>
+      {% if n_filtros %}<a class="p-btn p-btn-sec" href="{% url 'panel:productos' %}?orden={{ orden }}">Quitar filtros</a>{% endif %}
+    </div>
+  </details>
 </form>
-<p class="pc-cuenta">{{ productos|length }} producto{{ productos|length|pluralize }}</p>
+<p class="pc-cuenta">{% if n_filtros %}{{ productos|length }} de {{ total_catalogo }} productos{% else %}{{ productos|length }} producto{{ productos|length|pluralize }}{% endif %}</p>
 <div class="pc-grid">
   {% for p in productos %}
   <a class="pc-card {% if not p.disponible %}oculto{% endif %}" href="{% url 'panel:producto_editar' p.pk %}">
@@ -27,6 +72,7 @@
       <span class="pc-codigo">{{ p.codigo }}</span>
       <span class="pc-nombre">{{ p.nombre }}</span>
       <span class="pc-meta">{{ p.categoria|default:"Sin categoría" }}</span>
+      <span class="pc-meta pc-stock {% if p.total_stock <= 0 %}sin{% endif %}">Stock: {{ p.total_stock }}</span>
       <div class="pc-pie">
         <span class="pc-precio">Bs. {{ p.precio|floatformat:"-2" }}</span>
         <span class="pc-fil" title="Filamento principal">{{ p.filamento.nombre|default:"sin filamento" }}{% if p.n_otros %} +{{ p.n_otros }}{% endif %}</span>
