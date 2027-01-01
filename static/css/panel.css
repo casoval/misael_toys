@@ -617,7 +617,7 @@ kbd { background: #f0ece2; border: 1px solid #d8d1bf; border-radius: .25rem; pad
 .pf-cabecera .pc-foto { width: 3.6rem; height: 3.6rem; aspect-ratio: auto; border-radius: .6rem; overflow: hidden; flex: none; font-size: 1.5rem; }
 .pf-cabecera h1 { margin: 0; line-height: 1.15; }
 .pf-cabecera small { color: var(--ink-soft); }
-.pf-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 390px); gap: 1rem; align-items: start; }
+.pf-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 430px); gap: 1rem; align-items: start; }
 .pf-lado { position: sticky; top: 4.6rem; }
 .pf-layout .p-card { margin: 0 0 .8rem; }
 .pf-layout h2 { display: flex; align-items: center; gap: .5rem; font-size: 1rem; margin: 0 0 .5rem; }
@@ -643,7 +643,8 @@ kbd { background: #f0ece2; border: 1px solid #d8d1bf; border-radius: .25rem; pad
 .calc-tabla td { padding: .3rem .35rem; border-top: 1px solid #dcece8; white-space: nowrap; }
 .calc-dif.up { color: #b45309; font-weight: 700; }
 .calc-dif.down { color: #15803d; font-weight: 700; }
-.calc-dif small { font-weight: 500; }
+.calc-dif small { font-weight: 500; display: block; }
+.calc-tabla th { white-space: normal; }
 
 @media (max-width: 900px) {
   .pf-layout { grid-template-columns: 1fr; }

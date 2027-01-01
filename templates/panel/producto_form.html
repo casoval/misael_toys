@@ -44,8 +44,10 @@
         {{ fils.management_form }}{{ fils.non_form_errors }}
         <div class="p-scroll"><table class="p-tabla">
           <thead><tr><th>Filamento</th><th>Precio manual (Bs.)</th><th>Mostrar</th><th>Quitar</th></tr></thead>
-          {% for f in fils %}<tr>{% for h in f.hidden_fields %}{{ h }}{% endfor %}<td>{{ f.filamento }}{{ f.filamento.errors }}</td><td>{{ f.precio_manual }}{{ f.precio_manual.errors }}</td><td>{{ f.ofrecer }}</td><td>{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td></tr>{% endfor %}
+          <tbody id="fil-filas">{% for f in fils %}{% include "panel/_fila_filamento.html" %}{% endfor %}</tbody>
         </table></div>
+        <template id="fil-plantilla">{% with f=fils.empty_form %}{% include "panel/_fila_filamento.html" %}{% endwith %}</template>
+        <button type="button" id="fil-agregar" class="p-btn p-btn-sec">+ Añadir otro filamento</button>
       </section>
 
       <section class="p-card">
@@ -91,4 +93,4 @@
   </div>
 </form>
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/admin_costo.js' %}"></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/admin_costo.js' %}"></script><script src="{% static 'js/panel_producto.js' %}"></script>{% endblock %}

@@ -1,0 +1,1 @@
+<tr>{% for h in f.hidden_fields %}{{ h }}{% endfor %}<td>{{ f.filamento }}{{ f.filamento.errors }}</td><td>{{ f.precio_manual }}{{ f.precio_manual.errors }}</td><td>{{ f.ofrecer }}</td><td>{% if f.instance.pk %}{{ f.DELETE }}{% else %}<button type="button" class="p-todo fil-quitar" title="Quitar esta fila">✕</button>{% endif %}</td></tr>

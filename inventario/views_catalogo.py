@@ -43,7 +43,7 @@ class ProductoForm(forms.ModelForm):
 
 FilamentosSet = inlineformset_factory(
     Producto, ProductoFilamento, formset=OtrosFilamentosFormSet,
-    fields=("filamento", "precio_manual", "ofrecer"), extra=2, can_delete=True,
+    fields=("filamento", "precio_manual", "ofrecer"), extra=1, can_delete=True,
     widgets={"precio_manual": forms.NumberInput(attrs=NUM)},
 )
 ImagenesSet = inlineformset_factory(

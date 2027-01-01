@@ -3807,3 +3807,20 @@ class DiseñoProductosTests(AdministrarCatalogoTests):
         self.assertContains(r, "<img src=")
         self.assertContains(r, "Oculto")
         self.assertNotContains(self.client.get(reverse("panel:productos") + "?estado=visibles"), "pc-card oculto")
+
+
+class FilasDeFilamentosTests(AdministrarCatalogoTests):
+    def test_boton_para_anadir_filas_y_plantilla(self):
+        self.client.force_login(self.jefe)
+        r = self.client.get(reverse("panel:producto_nuevo"))
+        self.assertContains(r, 'id="fil-agregar"')
+        self.assertContains(r, 'id="fil-plantilla"')
+        self.assertContains(r, "fil-__prefix__-filamento")
+
+    def test_varias_filas_nuevas_y_filas_vacias_se_ignoran(self):
+        from catalogo.models import Filamento, Producto
+        matte = Filamento.objects.create(nombre="Matte", costo_por_kg=120)
+        self.client.force_login(self.jefe)
+        datos = self._datos(**{"fil-TOTAL_FORMS": 3, "fil-1-filamento": matte.pk, "fil-1-ofrecer": "on", "fil-2-filamento": "", "fil-2-ofrecer": "on"})
+        self.client.post(reverse("panel:producto_nuevo"), datos)
+        self.assertEqual(Producto.objects.get(nombre="Pulpo").otros_filamentos.count(), 2)
