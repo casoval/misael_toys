@@ -10,8 +10,9 @@ from django.urls import reverse
 
 from catalogo.admin import html_calculo
 from catalogo.formsets import OtrosFilamentosFormSet
-from catalogo.models import Filamento, ImagenProducto, Producto, ProductoFilamento
+from catalogo.models import Categoria, Filamento, ImagenProducto, Producto, ProductoFilamento
 
+from .fotos import foto_panel
 from .models import Ubicacion
 from .views import solo_admin
 
@@ -53,10 +54,29 @@ ImagenesSet = inlineformset_factory(
 @solo_admin
 def productos_lista(request):
     q = request.GET.get("q", "").strip()
-    productos = Producto.objects.select_related("categoria", "filamento").order_by("nombre")
+    cat = request.GET.get("categoria", "")
+    estado = request.GET.get("estado", "")
+    productos = (Producto.objects.select_related("categoria", "filamento")
+                 .prefetch_related("imagenes", "otros_filamentos").order_by("nombre"))
     if q:
         productos = productos.filter(Q(nombre__icontains=q) | Q(codigo__icontains=q))
-    return render(request, "panel/productos_lista.html", {"productos": productos, "q": q})
+    if cat.isdecimal():
+        productos = productos.filter(categoria_id=int(cat))
+    if estado == "ocultos":
+        productos = productos.filter(disponible=False)
+    elif estado == "visibles":
+        productos = productos.filter(disponible=True)
+    productos = list(productos)
+    for p in productos:
+        try:
+            p.foto = foto_panel(p)
+        except Exception:  # una foto rota no debe tumbar la lista
+            p.foto = None
+        p.n_otros = sum(1 for o in p.otros_filamentos.all() if o.ofrecer)
+    return render(request, "panel/productos_lista.html", {
+        "productos": productos, "q": q, "categorias": Categoria.objects.all(),
+        "categoria_actual": cat, "estado": estado,
+    })
 
 
 @solo_admin
@@ -80,6 +100,7 @@ def producto_form(request, pk=None):
         messages.error(request, "Revisa los campos marcados.")
     return render(request, "panel/producto_form.html", {
         "form": form, "fils": fils, "imgs": imgs, "producto": producto if producto.pk else None,
+        "foto": foto_panel(producto) if producto.pk and producto.imagenes.exists() else None,
         "url_calculo": reverse("panel:producto_calculo"),
     })
 

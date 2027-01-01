@@ -2,65 +2,93 @@
 {% load static %}
 {% block titulo %}{% if producto %}Editar producto{% else %}Nuevo producto{% endif %}{% endblock %}
 {% block contenido %}
-<h1>{% if producto %}{{ producto.nombre }}{% else %}Nuevo producto{% endif %}</h1>
-{% include "panel/_catalogo_tabs.html" %}
+<div class="pf-cabecera">
+  <div class="pc-foto">{% if foto %}<img src="{{ foto }}" alt="">{% else %}🧸{% endif %}</div>
+  <div><h1>{% if producto %}{{ producto.nombre }}{% else %}Nuevo producto{% endif %}</h1>
+    <small>{% if producto %}{{ producto.codigo }} · <a href="{% url 'panel:stock_producto' producto.pk %}">ver stock</a> · <a href="{% url 'panel:productos' %}">volver a la lista</a>{% else %}El código se genera solo si lo dejas vacío · <a href="{% url 'panel:productos' %}">volver a la lista</a>{% endif %}</small></div>
+</div>
 <form method="post" enctype="multipart/form-data">{% csrf_token %}
   {{ form.non_field_errors }}
-  <section class="p-card">
-    <h2>Datos del producto</h2>
-    <div class="p-campos">
-      {% for f in form %}{% if f.name in "nombre codigo categoria descripcion_corta" %}
-      <label {% if f.name == "descripcion_corta" %}class="p-ancho"{% endif %}>{{ f.label }}{{ f }}{{ f.errors }}</label>{% endif %}{% endfor %}
-      <label class="p-ancho">{{ form.descripcion.label }}{{ form.descripcion }}{{ form.descripcion.errors }}</label>
+  <div class="pf-layout">
+    <div class="pf-principal">
+      <section class="p-card">
+        <h2><span class="n">1</span> Datos del producto</h2>
+        <div class="p-campos">
+          <label class="p-ancho">{{ form.nombre.label }}{{ form.nombre }}{{ form.nombre.errors }}</label>
+          <label>{{ form.codigo.label }}{{ form.codigo }}{{ form.codigo.errors }}</label>
+          <label>{{ form.categoria.label }}{{ form.categoria }}{{ form.categoria.errors }}</label>
+          <label class="p-ancho">{{ form.descripcion_corta.label }}{{ form.descripcion_corta }}{{ form.descripcion_corta.errors }}</label>
+          <label class="p-ancho">{{ form.descripcion.label }}{{ form.descripcion }}{{ form.descripcion.errors }}</label>
+        </div>
+      </section>
+
+      <section class="p-card">
+        <h2><span class="n">2</span> Fotos</h2>
+        {{ imgs.management_form }}{{ imgs.non_form_errors }}
+        <div class="pf-fotos">
+          {% for f in imgs %}
+          <div class="pf-foto">{% for h in f.hidden_fields %}{{ h }}{% endfor %}
+            <div class="pc-foto">{% if f.instance.pk %}<img src="{{ f.instance.imagen.url }}" alt="">{% else %}＋{% endif %}</div>
+            {{ f.imagen }}{{ f.imagen.errors }}
+            <label>Texto alternativo {{ f.alt_text }}</label>
+            <label>Orden {{ f.orden }}</label>
+            {% if f.instance.pk %}<label class="p-check pf-del">{{ f.DELETE }} Quitar esta foto</label>{% endif %}
+          </div>{% endfor %}
+        </div>
+        <p class="p-soft">La foto con el orden más bajo es la principal. Al guardar se pueden añadir más.</p>
+      </section>
+
+      <section class="p-card">
+        <h2><span class="n">3</span> También en otros filamentos</h2>
+        <p class="p-soft">Mismo juguete, otro material. Deja el precio manual vacío para usar el calculado (mira la tabla de la derecha).</p>
+        {{ fils.management_form }}{{ fils.non_form_errors }}
+        <div class="p-scroll"><table class="p-tabla">
+          <thead><tr><th>Filamento</th><th>Precio manual (Bs.)</th><th>Mostrar</th><th>Quitar</th></tr></thead>
+          {% for f in fils %}<tr>{% for h in f.hidden_fields %}{{ h }}{% endfor %}<td>{{ f.filamento }}{{ f.filamento.errors }}</td><td>{{ f.precio_manual }}{{ f.precio_manual.errors }}</td><td>{{ f.ofrecer }}</td><td>{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td></tr>{% endfor %}
+        </table></div>
+      </section>
+
+      <section class="p-card">
+        <h2><span class="n">4</span> Medidas</h2>
+        <div class="p-campos">
+          <label>{{ form.largo_cm.label }}{{ form.largo_cm }}{{ form.largo_cm.errors }}</label>
+          <label>{{ form.ancho_cm.label }}{{ form.ancho_cm }}{{ form.ancho_cm.errors }}</label>
+          <label>{{ form.alto_cm.label }}{{ form.alto_cm }}{{ form.alto_cm.errors }}</label>
+          <label class="p-ancho">{{ form.medidas_nota.label }}{{ form.medidas_nota }}{{ form.medidas_nota.errors }}</label>
+          <label class="p-ancho">{{ form.referencia_tamano.label }}{{ form.referencia_tamano }}{{ form.referencia_tamano.errors }}</label>
+        </div>
+      </section>
+
+      <section class="p-card">
+        <h2><span class="n">5</span> Visibilidad</h2>
+        <div class="p-campos pf-checks">
+          <label>{{ form.disponible }} {{ form.disponible.label }}</label>
+          <label>{{ form.destacado }} {{ form.destacado.label }}</label>
+          <label>{{ form.recomendado_por_terapeutas }} {{ form.recomendado_por_terapeutas.label }}</label>
+        </div>
+        <p class="p-soft">Las características (edad, material…) se siguen editando en el administrador de Django.</p>
+      </section>
     </div>
-  </section>
 
-  <section class="p-card">
-    <h2>Costo y precio final</h2>
-    <p class="p-soft">El cálculo cambia mientras escribes y es solo interno. El cliente ve únicamente el precio final.</p>
-    <div class="p-campos">
-      {% for f in form %}{% if f.name in "filamento peso_gramos horas_impresion" %}<label>{{ f.label }}{{ f }}{{ f.errors }}</label>{% endif %}{% endfor %}
-    </div>
-    <div id="calculo-costo" data-url="{{ url_calculo }}" aria-live="polite"></div>
-    <div class="p-campos"><label>{{ form.precio.label }}{{ form.precio }}{{ form.precio.errors }}</label></div>
-  </section>
+    <aside class="pf-lado">
+      <section class="p-card">
+        <h2>💰 Costo y precio</h2>
+        <div class="p-campos">
+          <label class="p-ancho">{{ form.filamento.label }}{{ form.filamento }}{{ form.filamento.errors }}</label>
+          <label>{{ form.peso_gramos.label }}{{ form.peso_gramos }}{{ form.peso_gramos.errors }}</label>
+          <label>{{ form.horas_impresion.label }}{{ form.horas_impresion }}{{ form.horas_impresion.errors }}</label>
+        </div>
+        <div id="calculo-costo" data-url="{{ url_calculo }}" aria-live="polite"></div>
+        <div class="p-campos pf-precio"><label class="p-ancho">{{ form.precio.label }} (Bs.){{ form.precio }}{{ form.precio.errors }}</label></div>
+        <p class="p-soft">Solo el precio final lo ve el cliente. El cálculo es interno y cambia mientras escribes.</p>
+      </section>
+    </aside>
+  </div>
 
-  <section class="p-card">
-    <h2>También disponible en otros filamentos</h2>
-    <p class="p-soft">Mismo juguete, otro material. Deja el precio manual vacío para usar el calculado.</p>
-    {{ fils.management_form }}{{ fils.non_form_errors }}
-    <div class="p-scroll"><table class="p-tabla">
-      <thead><tr><th>Filamento</th><th>Precio manual (Bs.)</th><th>Mostrar</th><th>Quitar</th></tr></thead>
-      {% for f in fils %}<tr>{% for h in f.hidden_fields %}{{ h }}{% endfor %}<td>{{ f.filamento }}{{ f.filamento.errors }}</td><td>{{ f.precio_manual }}{{ f.precio_manual.errors }}</td><td>{{ f.ofrecer }}</td><td>{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td></tr>{% endfor %}
-    </table></div>
-  </section>
-
-  <section class="p-card">
-    <h2>Medidas</h2>
-    <div class="p-campos">
-      {% for f in form %}{% if f.name in "largo_cm ancho_cm alto_cm medidas_nota referencia_tamano" %}<label>{{ f.label }}{{ f }}{{ f.errors }}</label>{% endif %}{% endfor %}
-    </div>
-  </section>
-
-  <section class="p-card">
-    <h2>Fotos</h2>
-    {{ imgs.management_form }}{{ imgs.non_form_errors }}
-    <div class="p-scroll"><table class="p-tabla">
-      <thead><tr><th>Foto</th><th>Texto alternativo</th><th>Orden</th><th>Quitar</th></tr></thead>
-      {% for f in imgs %}<tr>{% for h in f.hidden_fields %}{{ h }}{% endfor %}<td>{% if f.instance.pk %}<span class="p-mini"><img src="{{ f.instance.imagen.url }}" alt=""></span>{% endif %}{{ f.imagen }}{{ f.imagen.errors }}</td><td>{{ f.alt_text }}</td><td>{{ f.orden }}</td><td>{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td></tr>{% endfor %}
-    </table></div>
-  </section>
-
-  <section class="p-card">
-    <h2>Visibilidad</h2>
-    <div class="p-campos">
-      {% for f in form %}{% if f.name in "disponible destacado recomendado_por_terapeutas" %}<label><span>{{ f }} {{ f.label }}</span></label>{% endif %}{% endfor %}
-    </div>
-    <p class="p-soft">Las características (edad, material…) se siguen editando en el administrador de Django.</p>
-  </section>
-
-  <button class="p-btn p-btn-grande" type="submit">Guardar producto</button>
-  {% if producto %}<p><a href="{% url 'panel:stock_producto' producto.pk %}">Ver stock de este producto →</a></p>{% endif %}
+  <div class="pf-acciones">
+    <button class="p-btn p-btn-grande" type="submit">Guardar producto</button>
+    <a class="p-btn p-btn-sec" href="{% url 'panel:productos' %}">Cancelar</a>
+  </div>
 </form>
 {% endblock %}
 {% block scripts %}<script src="{% static 'js/admin_costo.js' %}"></script>{% endblock %}

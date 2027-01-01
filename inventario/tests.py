@@ -3778,3 +3778,32 @@ class AdministrarCatalogoTests(TestCase):
         from django.urls import reverse as r
         self.client.force_login(self.jefe)
         self.assertEqual(self.client.get(r("admin:catalogo_producto_add")).status_code, 200)
+
+
+class DiseñoProductosTests(AdministrarCatalogoTests):
+    def test_calculo_muestra_diferencia_porcentual(self):
+        from catalogo.models import ConfiguracionSitio
+        c = ConfiguracionSitio.get()
+        c.tasa_fallas_pct, c.margen_ganancia_pct = 10, 50
+        c.save()
+        self.client.force_login(self.jefe)
+        r = self.client.get(reverse("panel:producto_calculo"),
+                            {"filamento": self.pla.pk, "peso": "80", "horas": "3", "precio": "35"})
+        self.assertContains(r, "+8.89")
+        self.assertContains(r, "(+25 %)")
+        self.assertContains(r, "Bs. 43.89")
+
+    def test_lista_con_foto_y_filtros(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from catalogo.models import ImagenProducto, Producto
+        self.client.force_login(self.jefe)
+        p = Producto.objects.create(nombre="Pulpo", precio=65, filamento=self.pla)
+        Producto.objects.create(nombre="Oculto", precio=10, disponible=False)
+        import io
+        from PIL import Image
+        buf = io.BytesIO(); Image.new("RGB", (8, 8), "red").save(buf, "PNG")
+        ImagenProducto.objects.create(producto=p, imagen=SimpleUploadedFile("a.png", buf.getvalue(), "image/png"))
+        r = self.client.get(reverse("panel:productos"))
+        self.assertContains(r, "<img src=")
+        self.assertContains(r, "Oculto")
+        self.assertNotContains(self.client.get(reverse("panel:productos") + "?estado=visibles"), "pc-card oculto")

@@ -73,23 +73,30 @@ def html_calculo(filamento_id, peso, horas, precio):
 
     base = config.desglose_costo(peso, horas, filamento.costo_por_kg)
     resumen = format_html(
-        "<p>Costo estimado: <b>Bs. {}</b> | Precio sugerido: <b>Bs. {}</b></p>",
-        base["costo"], base["precio_sugerido"],
+        '<p class="calc-resumen">Con <b>{}</b>: costo estimado <b>Bs. {}</b> · precio sugerido <b>Bs. {}</b></p>',
+        filamento.nombre, base["costo"], base["precio_sugerido"],
     )
 
+    referencia = precio or base["precio_sugerido"]  # el % se mide sobre tu precio final; si no hay, sobre el sugerido
     filas = []
     for otro in Filamento.objects.filter(activo=True).exclude(pk=filamento.pk):
         d = config.desglose_costo(peso, horas, otro.costo_por_kg)
-        final = precio + d["precio_sugerido"] - base["precio_sugerido"] if precio else None
-        filas.append((otro.nombre, d["costo"], d["precio_sugerido"],
-                      f"Bs. {final:.2f}" if final is not None else "Escribe el precio final"))
+        dif = d["precio_sugerido"] - base["precio_sugerido"]
+        pct = dif / referencia * 100 if referencia else Decimal(0)
+        final = f"Bs. {precio + dif:.2f}" if precio else "—"
+        filas.append((otro.nombre, d["costo"], d["precio_sugerido"], final,
+                      "up" if dif > 0 else "down" if dif < 0 else "", f"{dif:+.2f}", f"{pct:+.0f}"))
     if not filas:
         return resumen
 
     return resumen + format_html(
-        "<table><thead><tr><th>Otro filamento</th><th>Costo</th><th>Sugerido</th>"
-        "<th>Según tu precio final</th></tr></thead><tbody>{}</tbody></table>",
-        format_html_join("", "<tr><td>{}</td><td>Bs. {}</td><td>Bs. {}</td><td>{}</td></tr>", filas),
+        '<div class="calc-scroll"><table class="calc-tabla"><thead><tr><th>Otro filamento</th><th>Costo</th>'
+        "<th>Sugerido</th><th>Tu precio con él</th><th>Diferencia</th></tr></thead><tbody>{}</tbody></table></div>"
+        '<p class="p-soft">La diferencia es respecto a {} ({}).</p>',
+        format_html_join(
+            "", '<tr><td>{}</td><td>Bs. {}</td><td>Bs. {}</td><td><b>{}</b></td>'
+                '<td class="calc-dif {}">{} Bs. <small>({} %)</small></td></tr>', filas),
+        filamento.nombre, "sobre tu precio final" if precio else "sobre el precio sugerido; escribe el precio final para ver tu precio con cada filamento",
     )
 
 

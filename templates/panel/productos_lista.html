@@ -3,26 +3,36 @@
 {% block contenido %}
 <h1>Catálogo</h1>
 {% include "panel/_catalogo_tabs.html" %}
-<form class="p-card p-inline" method="get">
+<form class="p-card pc-barra" method="get">
   <input type="search" name="q" value="{{ q }}" placeholder="Buscar por nombre o código">
+  <select name="categoria" aria-label="Categoría" onchange="this.form.submit()">
+    <option value="">Todas las categorías</option>
+    {% for c in categorias %}<option value="{{ c.pk }}" {% if c.pk|stringformat:"s" == categoria_actual %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
+  </select>
+  <select name="estado" aria-label="Estado" onchange="this.form.submit()">
+    <option value="">Visibles y ocultos</option>
+    <option value="visibles" {% if estado == "visibles" %}selected{% endif %}>Solo visibles</option>
+    <option value="ocultos" {% if estado == "ocultos" %}selected{% endif %}>Solo ocultos</option>
+  </select>
   <button class="p-btn p-btn-sec" type="submit">Buscar</button>
-  <a class="p-btn" href="{% url 'panel:producto_nuevo' %}">+ Nuevo producto</a>
+  <a class="p-btn p-btn-nuevo" href="{% url 'panel:producto_nuevo' %}">+ Nuevo producto</a>
 </form>
-<div class="p-card p-scroll">
-  <table class="p-tabla">
-    <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Filamento</th><th>Precio</th><th></th></tr></thead>
-    <tbody>
-    {% for p in productos %}
-      <tr>
-        <td>{{ p.codigo }}</td>
-        <td><a href="{% url 'panel:producto_editar' p.pk %}"><b>{{ p.nombre }}</b></a>{% if not p.disponible %} <span class="p-tag warn">oculto</span>{% endif %}</td>
-        <td>{{ p.categoria|default:"—" }}</td>
-        <td>{{ p.filamento.nombre|default:"—" }}</td>
-        <td>Bs. {{ p.precio|floatformat:"-2" }}</td>
-        <td><a class="p-btn p-btn-sec" href="{% url 'panel:producto_editar' p.pk %}">Editar</a></td>
-      </tr>
-    {% empty %}<tr><td colspan="6" class="p-soft">No hay productos.</td></tr>{% endfor %}
-    </tbody>
-  </table>
+<p class="pc-cuenta">{{ productos|length }} producto{{ productos|length|pluralize }}</p>
+<div class="pc-grid">
+  {% for p in productos %}
+  <a class="pc-card {% if not p.disponible %}oculto{% endif %}" href="{% url 'panel:producto_editar' p.pk %}">
+    <div class="pc-foto">{% if p.foto %}<img src="{{ p.foto }}" alt="{{ p.nombre }}" loading="lazy" width="300" height="300">{% else %}🧸{% endif %}</div>
+    <div class="pc-tags">{% if not p.disponible %}<span class="pc-tag oculto">Oculto</span>{% endif %}{% if p.destacado %}<span class="pc-tag dest">★ Destacado</span>{% endif %}</div>
+    <div class="pc-cuerpo">
+      <span class="pc-codigo">{{ p.codigo }}</span>
+      <span class="pc-nombre">{{ p.nombre }}</span>
+      <span class="pc-meta">{{ p.categoria|default:"Sin categoría" }}</span>
+      <div class="pc-pie">
+        <span class="pc-precio">Bs. {{ p.precio|floatformat:"-2" }}</span>
+        <span class="pc-fil" title="Filamento principal">{{ p.filamento.nombre|default:"sin filamento" }}{% if p.n_otros %} +{{ p.n_otros }}{% endif %}</span>
+      </div>
+    </div>
+  </a>
+  {% empty %}<p class="pc-vacio" style="grid-column:1/-1">No hay productos con esos filtros.</p>{% endfor %}
 </div>
 {% endblock %}
